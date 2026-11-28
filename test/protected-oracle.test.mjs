@@ -8,6 +8,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -443,5 +444,72 @@ test(
       hiddenReadPaths: [source],
     });
     assert.equal(result.status, 'ok', result.output);
+  },
+);
+
+test(
+  'hidden oracle symlink aliases deny reads through both names',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const sandbox = detectSandbox();
+    if (!sandbox) {
+      assert.notEqual(process.env.TUIG_REQUIRE_SANDBOX, '1');
+      t.skip('sandbox unavailable');
+      return;
+    }
+    const f = oracleFixture(t);
+    const source = mkdtempSync('/var/tmp/tuig-oracle-real-');
+    t.after(() => rmSync(source, { recursive: true, force: true }));
+    const alias = join(f.repo, 'oracle-alias');
+    symlinkSync(source, alias, 'dir');
+    writeFileSync(join(source, 'secret.py'), f.bytes);
+    const code =
+      'for (const path of ' +
+      JSON.stringify([join(source, 'secret.py'), join(alias, 'secret.py')]) +
+      ') { try { require("fs").readFileSync(path); process.exit(9); } catch {} }';
+    const result = await runProcess(f.repo, [process.execPath, '-e', code], '.', 5000, {
+      sandbox,
+      hiddenReadPaths: [alias],
+    });
+    assert.equal(result.status, 'ok', result.output);
+  },
+);
+
+test('sandbox caller paths fail closed when unresolved', async (t) => {
+  const f = oracleFixture(t);
+  for (const name of ['hiddenReadPaths', 'additionalWritablePaths']) {
+    await assert.rejects(
+      runProcess(f.repo, [process.execPath, '-e', 'process.exit(9)'], '.', 5000, {
+        [name]: [join(f.repo, 'missing')],
+      }),
+      /Cannot resolve sandbox/,
+    );
+  }
+});
+
+test(
+  'canonical caller paths preserve oracle overlap refusal',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const f = oracleFixture(t);
+    const outside = mkdtempSync(join(tmpdir(), 'tuig-oracle-alias-'));
+    t.after(() => rmSync(outside, { recursive: true, force: true }));
+    const alias = join(outside, 'workspace');
+    symlinkSync(f.repo, alias, 'dir');
+    await assert.rejects(
+      runProcess(f.repo, [process.execPath, '-e', 'process.exit(9)'], '.', 5000, {
+        hiddenReadPaths: [alias],
+      }),
+      /Oracle isolation overlaps workspace/,
+    );
+    const writable = join(f.repo, 'writable-alias');
+    symlinkSync(outside, writable, 'dir');
+    await assert.rejects(
+      runProcess(f.repo, [process.execPath, '-e', 'process.exit(9)'], '.', 5000, {
+        hiddenReadPaths: [outside],
+        additionalWritablePaths: [writable],
+      }),
+      /Oracle isolation overlaps workspace/,
+    );
   },
 );

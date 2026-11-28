@@ -32,6 +32,14 @@ export type ProcessOptions = {
   checkTempIsolation?: boolean;
 };
 
+function canonicalSandboxPath(path: string, purpose: string): string {
+  try {
+    return realpathSync(path);
+  } catch (cause) {
+    throw new Error('Cannot resolve sandbox ' + purpose + ' path.', { cause });
+  }
+}
+
 const MAX_OUTPUT = 64 * 1024 * 1024;
 
 /**
@@ -76,7 +84,7 @@ export async function runProcess(
   options: ProcessOptions = {},
 ): Promise<ProcessResult> {
   const dir = workspacePath(root, cwd);
-  const home = mkdtempSync(join(tmpdir(), 'tuig-home-'));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'tuig-home-')));
   mkdirSync(join(home, 'tmp'));
   const graceMs = options.graceMs ?? 2000;
   try {
@@ -91,7 +99,13 @@ export async function runProcess(
         settled = false;
       const spec = sandboxSpec({
         cwd: dir,
-        writable: [workspacePath(root, '.'), home, ...(options.additionalWritablePaths ?? [])],
+        writable: [
+          workspacePath(root, '.'),
+          home,
+          ...(options.additionalWritablePaths ?? []).map((path) =>
+            canonicalSandboxPath(path, 'writable'),
+          ),
+        ],
       });
       const inside = (parent: string, child: string): boolean => {
         const rel = relative(parent, child);
@@ -118,7 +132,8 @@ export async function runProcess(
             ),
         );
       }
-      for (const path of options.hiddenReadPaths ?? []) {
+      for (const suppliedPath of options.hiddenReadPaths ?? []) {
+        const path = canonicalSandboxPath(suppliedPath, 'hidden read');
         if (spec.writable.some((w) => inside(w, path) || inside(path, w)))
           throw new Error('Oracle isolation overlaps workspace.');
         spec.hidden.push(path);

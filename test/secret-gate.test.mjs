@@ -26,7 +26,8 @@ import { detectSandbox } from '../dist/sandbox/index.js';
 
 // Invented AWS-shaped test value, never a real credential. Split construction
 // avoids committing a token-shaped literal while exercising the real detector.
-const token = 'AKIA' + '7Q2W9E4R6T8Y3U5I';
+// Keep the suffix in [A-Z2-7] for both gitleaks 8.16 and 8.30 default AWS rules.
+const token = 'AKIA' + '7Q2W5E4R6T3Y2U5I';
 
 function fixture(t) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'tuig-secret-test-')));
