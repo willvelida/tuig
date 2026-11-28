@@ -75,6 +75,10 @@ git -c core.hooksPath=/dev/null commit -s -m "chore(self-host): close one-off ho
 "$pinned" doctor --json
 ```
 
+The Stage 3 native fixture oracle regression skips when Python/pytest is absent.
+Set `TUIG_REQUIRE_PYTEST=1` to require real Python/pytest for this regression;
+this is independent of `TUIG_REQUIRE_SANDBOX=1` and `TUIG_REQUIRE_GITLEAKS=1`.
+
 Restore configuration even if the demo or acceptance fails. This restores exactly
 the pre-demo settings, including the reviewed pin. Do not rerun the hosted demo
 under the one-off exception without fresh owner authorization.

@@ -26,6 +26,10 @@ and sets `TUIG_REQUIRE_GITLEAKS=1` for `npm test`, so a missing scanner fails.
 Install gitleaks on PATH locally for runs using the default required secret gate;
 tuig never downloads or installs it.
 
+The Stage 3 native fixture oracle regression skips when Python/pytest is absent.
+Set `TUIG_REQUIRE_PYTEST=1` to require real Python/pytest for this regression;
+this is independent of `TUIG_REQUIRE_SANDBOX=1` and `TUIG_REQUIRE_GITLEAKS=1`.
+
 ## Safety model
 
 The planned agent defaults to local models, explicitly allow-listed hosted endpoints, and terminal approval prompts. macOS and Linux (including WSL2) are the supported v1 platforms. Native Windows is out of scope. The Stage 1 runner is implemented for reviewed synthetic fixtures; OS sandbox isolation is still pending Stage 2.

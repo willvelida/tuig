@@ -246,3 +246,10 @@ xfail, random reports and every other sandbox flag unchanged. A real confined
 pytest regression requires each approved reference to pass and each original bug
 to fail. The fake-Python argv assertion now expects the snapshot's process.cwd();
 the existing protection mutation probes remain unchanged.
+
+The Stage 3 native fixture oracle regression skips when Python/pytest is absent.
+Set `TUIG_REQUIRE_PYTEST=1` to require real Python/pytest for this regression;
+this is independent of `TUIG_REQUIRE_SANDBOX=1` and `TUIG_REQUIRE_GITLEAKS=1`.
+CI requires sandboxing and gitleaks but does not install pytest. Missing Python/pytest
+therefore skips this regression unless the dedicated pytest requirement is set;
+the sandbox confinement assertion remains unchanged when the regression runs.

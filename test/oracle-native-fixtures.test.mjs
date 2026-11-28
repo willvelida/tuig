@@ -20,11 +20,11 @@ test('native confined oracle imports each Stage 1 reference and rejects each ori
     /No module named ['"]?pytest/.test(probe.stderr ?? '')
   ) {
     assert.notEqual(
-      process.env.TUIG_REQUIRE_SANDBOX,
+      process.env.TUIG_REQUIRE_PYTEST,
       '1',
-      'required WSL verification needs real python/pytest',
+      'TUIG_REQUIRE_PYTEST=1 requires real python/pytest',
     );
-    t.skip('python/pytest absent');
+    t.skip('python/pytest absent; set TUIG_REQUIRE_PYTEST=1 to require them');
     return;
   }
   assert.equal(probe.status, 0, probe.stderr);

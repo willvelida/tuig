@@ -145,6 +145,10 @@ npm run build:binary -- --candidate
 TUIG_REQUIRE_SANDBOX=1 TUIG_REQUIRE_GITLEAKS=1 npm test
 ```
 
+The Stage 3 native fixture oracle regression skips when Python/pytest is absent.
+Set `TUIG_REQUIRE_PYTEST=1` to require real Python/pytest for this regression;
+this is independent of `TUIG_REQUIRE_SANDBOX=1` and `TUIG_REQUIRE_GITLEAKS=1`.
+
 The pinned checks command executes the committed checks in confinement with
 the pin as harness; the final command is full outside-sandbox acceptance after
 human review, with credentials removed. Review protected diffs and summary
