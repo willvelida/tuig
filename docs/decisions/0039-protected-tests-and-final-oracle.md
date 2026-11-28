@@ -234,3 +234,15 @@ skips setup and restores the original baseline, refusing missing legacy state.
 Run-level approval-interruption tests pin both baseline attribution and Git
 verification before checkpoint restoration. No protected workspace implementation
 or existing main test is changed, and no dependency is added.
+
+## 2026-11-29 amendment: native snapshot imports
+
+Real pytest resolves relative pythonpath options against the isolated config's
+tests-hidden directory. The former pythonpath=. therefore made the three Stage 1
+reference packages unimportable and incorrectly returned a task failure on pytest
+collection. Pin pythonpath to the absolute, freshly created snapshot root; never
+point it at the live worktree. Keep Python isolated mode, conftest refusal, strict
+xfail, random reports and every other sandbox flag unchanged. A real confined
+pytest regression requires each approved reference to pass and each original bug
+to fail. The fake-Python argv assertion now expects the snapshot's process.cwd();
+the existing protection mutation probes remain unchanged.

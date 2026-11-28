@@ -137,7 +137,9 @@ export async function finalOracle(
         'no:cacheprovider',
         '--noconftest',
         '-o',
-        'pythonpath=.',
+        // Pytest resolves relative pythonpath against the config's tests-hidden root.
+        // Pin imports to this isolated snapshot, never the live agent worktree.
+        'pythonpath=' + directory,
         '-o',
         'xfail_strict=true',
         '-c',

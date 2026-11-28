@@ -340,7 +340,7 @@ for (const [name, report, exitCode, verdict, code] of [
         '#!' +
           process.execPath +
           '\n' +
-          `const fs=require('fs'),assert=require('assert');const args=process.argv.slice(2);const reportArg=args.find(a=>a.startsWith('--junitxml='));assert.deepEqual(args,['-I','-m','pytest','-p','no:cacheprovider','--noconftest','-o','pythonpath=.','-o','xfail_strict=true','-c','tests-hidden/pytest.ini',reportArg,'tests-hidden/test_oracle.py']);if(${name === 'flags and excluded caches'}){assert(!fs.existsSync('tests-visible/__pycache__'));assert(!fs.existsSync('tests-visible/.pytest_cache'));}if(${report !== null})fs.writeFileSync(reportArg.slice('--junitxml='.length),${JSON.stringify(report)});process.exit(${exitCode});\n`,
+          `const fs=require('fs'),assert=require('assert');const args=process.argv.slice(2);const reportArg=args.find(a=>a.startsWith('--junitxml='));assert.deepEqual(args,['-I','-m','pytest','-p','no:cacheprovider','--noconftest','-o','pythonpath='+process.cwd(),'-o','xfail_strict=true','-c','tests-hidden/pytest.ini',reportArg,'tests-hidden/test_oracle.py']);if(${name === 'flags and excluded caches'}){assert(!fs.existsSync('tests-visible/__pycache__'));assert(!fs.existsSync('tests-visible/.pytest_cache'));}if(${report !== null})fs.writeFileSync(reportArg.slice('--junitxml='.length),${JSON.stringify(report)});process.exit(${exitCode});\n`,
       );
       chmodSync(join(bin, 'python'), 0o755);
       const result = await finalOracle(f.repo, oracle, { sandbox });
