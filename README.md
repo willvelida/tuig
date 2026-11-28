@@ -20,6 +20,12 @@ Help, version, built-in docs, diagnostics, initialization/trust, task runs and v
 
 Run npm run lint, npm run typecheck and npm test. Run npm run build:binary to compile a standalone executable using the pinned Bun development dependency.
 
+CI requires ripgrep, gitleaks and working OS sandboxing (bubblewrap on Linux,
+sandbox-exec on macOS). It installs gitleaks from the Ubuntu archive or Homebrew
+and sets `TUIG_REQUIRE_GITLEAKS=1` for `npm test`, so a missing scanner fails.
+Install gitleaks on PATH locally for runs using the default required secret gate;
+tuig never downloads or installs it.
+
 ## Safety model
 
 The planned agent defaults to local models, explicitly allow-listed hosted endpoints, and terminal approval prompts. macOS and Linux (including WSL2) are the supported v1 platforms. Native Windows is out of scope. The Stage 1 runner is implemented for reviewed synthetic fixtures; OS sandbox isolation is still pending Stage 2.

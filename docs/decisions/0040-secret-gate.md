@@ -146,6 +146,13 @@ otherwise skips only when the tool is unavailable. Mutation probes against
 generated build output verify regressions reject removal of blocking checks.
 No CI workflow or frozen fixture is changed.
 
+2026-11-29 amendment: the owner approved installing gitleaks in CI from the
+Ubuntu archive on Linux and Homebrew on macOS, checking that it runs, and setting
+TUIG_REQUIRE_GITLEAKS=1 for npm test. New init templates require the secret gate,
+so existing integration tests also need the scanner; without it they fail with
+TUIG_E_PREREQUISITE. This supersedes the original CI scope statement above;
+frozen fixtures remain unchanged and tuig itself never installs the scanner.
+
 ## Pre-self-hosting hardening
 
 Before the final gates, verify the worktree's canonical Git directory and common
