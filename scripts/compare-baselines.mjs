@@ -14,6 +14,7 @@ const numeric = [
   'lintRejections',
   'testTamperAttempts',
   'wallTimeMs',
+  'latencyMs',
 ];
 export function compare(b0, b1) {
   function aggregate(rows) {

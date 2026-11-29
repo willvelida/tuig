@@ -24,6 +24,9 @@ inherits it; retain the original config commit for restoration.
 ```sh
 cd "$HOME/src/tuig"
 demo_base=$(git -c core.hooksPath=/dev/null rev-parse HEAD)
+printf 'demo_base=%s\n' "$demo_base"
+mkdir -p .tuig/temp
+printf '%s\n' "$demo_base" > .tuig/temp/owner-demo-base.txt
 node --input-type=module -e '
 import {readFileSync, writeFileSync} from "node:fs";
 const p=".tuig/config.json", c=JSON.parse(readFileSync(p,"utf8"));
@@ -60,10 +63,19 @@ After reviewing the complete diff, remove demo credential variables before
 executing changed code outside confinement. Acceptance runs inside the returned
 worktree and uses the pin as harness with a separate candidate under test:
 
+The temporary "enable endpoint" commit is an ancestor of the F2 change branch.
+Restoring only `selfhost/pin` leaves the endpoint enabled in that branch. Before
+review or merge, restore configuration in the F2 branch from the printed,
+recorded `demo_base` and commit it there too; review the full branch history and
+configuration against that base. Keep the recorded base with the demo evidence.
+
 ```sh
 unset CLAUDE_ACCESS_TOKEN ANTHROPIC_API_KEY
 change=<absolute-change-worktree-path-from-run-result>
 cd "$change"
+git -c core.hooksPath=/dev/null restore --source="$demo_base" -- .tuig/config.json
+git -c core.hooksPath=/dev/null add .tuig/config.json
+git -c core.hooksPath=/dev/null commit -s -m "chore(self-host): close demo endpoint in F2 branch"
 "$pinned" trust
 npm run build:binary -- --candidate
 "$pinned" checks --binary-under-test "$change/bin/tuig"

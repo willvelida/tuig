@@ -4,7 +4,31 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
+const pytest = spawnSync('python', ['-I', '-c', 'import pytest'], {
+  encoding: 'utf8',
+  timeout: 10000,
+});
+const pytestAvailable = !pytest.error && pytest.status === 0;
+if (!pytestAvailable) {
+  console.error('NOT RUN: native oracle snapshot import mutation requires real Python/pytest.');
+  if (process.env.TUIG_REQUIRE_PYTEST === '1')
+    throw Error('TUIG_REQUIRE_PYTEST=1 requires real Python/pytest for mutation verification.');
+}
+
 const probes = [
+  ...(pytestAvailable
+    ? [
+        {
+          name: 'native oracle snapshot import root',
+          file: 'dist/engine/oracle.js',
+          from: "'pythonpath=' + directory,",
+          to: "'pythonpath=.',",
+          test: '^native confined oracle imports each Stage 1 reference',
+          testFile: 'test/oracle-native-fixtures.test.mjs',
+          requirePytest: true,
+        },
+      ]
+    : []),
   {
     name: 'resume original ignored-file attribution',
     file: 'dist/cli/commands/run.js',
@@ -105,6 +129,7 @@ for (const probe of probes) {
         timeout: 60000,
         env: {
           ...process.env,
+          ...(probe.requirePytest ? { TUIG_REQUIRE_PYTEST: '1' } : {}),
           ...(process.platform === 'win32' ? {} : { TUIG_REQUIRE_SANDBOX: '1' }),
         },
       },

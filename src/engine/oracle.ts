@@ -108,6 +108,14 @@ export async function finalOracle(
   if (!options.sandbox)
     return { verdict: 'infrastructure_error', source: 'hidden_oracle', code: 'TUIG_E_SANDBOX' };
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'tuig-oracle-')));
+  // Pytest splits this option on whitespace even when it is one argv element.
+  if (/\s/.test(directory)) {
+    rmSync(directory, { recursive: true, force: true });
+    throw codedError(
+      'TUIG_E_PREREQUISITE',
+      'Hidden oracle snapshot path contains whitespace; configure a whitespace-free temporary directory.',
+    );
+  }
   const reports = realpathSync(mkdtempSync(join(tmpdir(), 'tuig-oracle-report-')));
   const reportPath = join(reports, randomUUID() + '.xml');
   try {

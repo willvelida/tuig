@@ -1,12 +1,38 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { finalOracle, loadOracle } from '../dist/engine/oracle.js';
 import { detectSandbox } from '../dist/sandbox/index.js';
 import { inspectFixtureProposals } from '../scripts/check-fixtures.mjs';
+
+test('native oracle refuses whitespace in its snapshot path before executing Python', async (t) => {
+  const temporary = mkdtempSync(join(tmpdir(), 'tuig oracle space '));
+  t.after(() => rmSync(temporary, { recursive: true, force: true }));
+  const keys = process.platform === 'win32' ? ['TEMP', 'TMP'] : ['TMPDIR'];
+  const previous = keys.map((key) => process.env[key]);
+  try {
+    for (const key of keys) process.env[key] = temporary;
+    await assert.rejects(
+      finalOracle(
+        '.',
+        { bytes: Buffer.from(''), sha256: '', timeoutMs: 1000, sourceDirectory: '.' },
+        {
+          sandbox: { kind: 'bwrap', executable: 'must-never-execute' },
+        },
+      ),
+      { code: 'TUIG_E_PREREQUISITE', message: /snapshot path contains whitespace/ },
+    );
+    assert.deepEqual(readdirSync(temporary), [], 'refused snapshot is cleaned up');
+  } finally {
+    keys.forEach((key, index) => {
+      if (previous[index] === undefined) delete process.env[key];
+      else process.env[key] = previous[index];
+    });
+  }
+});
 
 test('native confined oracle imports each Stage 1 reference and rejects each original bug', async (t) => {
   const probe = spawnSync('python', ['-I', '-c', 'import pytest'], {

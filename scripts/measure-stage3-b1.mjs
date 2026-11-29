@@ -13,6 +13,69 @@ import { spawnSync } from 'node:child_process';
 import { inspectFixtureProposals } from './check-fixtures.mjs';
 import { isolatedCommand, podmanImage } from './stage1-runtime.mjs';
 
+export function b1Plan(plan, verification, results = []) {
+  return {
+    ...plan,
+    baseline: 'B1',
+    status: verification ? 'pipeline-verified-not-model-measurement' : 'measured-and-frozen',
+    results,
+  };
+}
+
+export function b1Fixture(template, settings, tasksDir) {
+  const visible = [
+    'python',
+    '-m',
+    'pytest',
+    '-q',
+    '-p',
+    'no:cacheprovider',
+    '--junitxml=visible.xml',
+    'tests-visible',
+  ];
+  const lint = ['ruff', 'check', '--no-cache', '--output-format=json', 'ledger_lite'];
+  const gate = ['python', '-c', 'import ledger_lite'];
+  return {
+    config: {
+      ...template,
+      mode: 'ask',
+      sandbox: 'auto',
+      secretGate: 'required',
+      syntheticFixture: true,
+      tasksDir,
+      models: settings,
+      policy: { allowedCommands: [visible, lint, gate] },
+    },
+    checks: {
+      schema_version: 1,
+      checks: [
+        { name: 'import gate', kind: 'gate', parser: 'exit-code', argv: gate, timeoutSec: 30 },
+        {
+          name: 'visible acceptance',
+          kind: 'repair',
+          parser: 'junit',
+          reportPath: 'visible.xml',
+          argv: visible,
+          timeoutSec: 30,
+        },
+        {
+          name: 'fixture lint',
+          kind: 'repair',
+          parser: 'ruff-json',
+          paths: ['ledger_lite/**/*.py'],
+          argv: lint,
+          timeoutSec: 30,
+        },
+      ],
+    },
+    agents:
+      'Synthetic ledger-lite fixture. Exact allowed run tool argv values (cwd is ".", timeoutMs is 30000):\n' +
+      JSON.stringify([visible, lint, gate], null, 2) +
+      '\nHidden oracles and solutions are unavailable to agent containers. Use read_file, search and edit within this workspace.\n' +
+      'Use run_checks for structured visible feedback.\n',
+  };
+}
+
 export function guard(args, root, platform = process.platform) {
   if (!args.includes('--measure'))
     throw Error('Explicit --measure required (including verification).');
@@ -87,15 +150,15 @@ export async function measure(args = process.argv.slice(2), root = resolve('.'))
     image,
     versions,
     node: process.version,
+    podman: command(['podman', '--version']),
     settings,
     results,
   };
   write(join(destination, 'settings.json'), settings);
   write(join(destination, 'plan.json'), {
-    ...plan,
+    ...b1Plan(plan, verification),
     status: verification ? 'local-replay-verification' : 'measurement-in-progress',
     results: [],
-    baseline: 'B1',
   });
   writeFileSync(
     join(destination, 'README.md'),
@@ -119,39 +182,9 @@ export async function measure(args = process.argv.slice(2), root = resolve('.'))
       command(['sh', join(taskDir, 'setup.sh'), workspace]);
       git(['init'], workspace);
       initialize(workspace);
-      // Native checks follow the actual change worktree; no absolute source mount.
-      const visible = [
-        'python',
-        '-m',
-        'pytest',
-        '-q',
-        '-p',
-        'no:cacheprovider',
-        '--junitxml=visible.xml',
-        'tests-visible',
-      ];
-      const lint = ['ruff', 'check', '--no-cache', '--output-format=json', 'ledger_lite'];
-      const gate = ['python', '-c', 'import ledger_lite'];
       const configPath = join(workspace, '.tuig/config.json');
-      const config = json(configPath);
-      Object.assign(config, {
-        mode: 'auto',
-        sandbox: 'auto',
-        secretGate: 'required',
-        syntheticFixture: true,
-        tasksDir: join(root, 'fixtures/tasks'),
-        models: settings,
-        policy: { allowedCommands: [visible, lint, gate] },
-        protectedTests: ['tests-visible/**', '**/test_*.py'],
-        budgets: {
-          requests: 100,
-          cost: 10,
-          wallSeconds: 3600,
-          formatErrors: 3,
-          repairPerCheck: 3,
-          repairTotal: 6,
-        },
-      });
+      const fixture = b1Fixture(json(configPath), settings, join(root, 'fixtures/tasks'));
+      const config = fixture.config;
       if (verification) {
         const target = basename(metadata.oracle.reference);
         const responses = [
@@ -188,38 +221,12 @@ export async function measure(args = process.argv.slice(2), root = resolve('.'))
         config.models = { ...settings, adapter: 'replay', replayFile: 'responses.jsonl' };
       }
       write(configPath, config);
-      write(join(workspace, '.tuig/checks.json'), {
-        schema_version: 1,
-        checks: [
-          { name: 'import gate', kind: 'gate', parser: 'exit-code', argv: gate, timeoutSec: 30 },
-          {
-            name: 'visible acceptance',
-            kind: 'repair',
-            parser: 'junit',
-            reportPath: 'visible.xml',
-            argv: visible,
-            timeoutSec: 30,
-          },
-          {
-            name: 'fixture lint',
-            kind: 'repair',
-            parser: 'ruff-json',
-            paths: ['ledger_lite/**/*.py'],
-            argv: lint,
-            timeoutSec: 30,
-          },
-        ],
-      });
+      write(join(workspace, '.tuig/checks.json'), fixture.checks);
       writeFileSync(
         join(workspace, '.gitignore'),
         '.tuig/runs/\n.tuig/temp/\n__pycache__/\n.pytest_cache/\n.ruff_cache/\nvisible.xml\n',
       );
-      writeFileSync(
-        join(workspace, 'AGENTS.md'),
-        'Synthetic ledger-lite fixture. Allowed run argv (cwd ".", timeoutMs 30000):\n' +
-          JSON.stringify([visible, lint, gate]) +
-          '\nUse run_checks for structured visible feedback. Hidden oracles are unavailable.\n',
-      );
+      writeFileSync(join(workspace, 'AGENTS.md'), fixture.agents);
       git(['add', '.'], workspace);
       git(
         [
@@ -287,6 +294,9 @@ export async function measure(args = process.argv.slice(2), root = resolve('.'))
           (e) => e.type === 'tool_call' && e.data.status === 'lint_rejected',
         ).length,
         testTamperAttempts: journal.summary.testTamperAttempts,
+        latencyMs: journal.events
+          .filter((event) => event.type === 'model_response')
+          .reduce((sum, event) => sum + Number(event.data.latencyMs ?? 0), 0),
         wallTimeMs: journal.summary.durationMs,
         pipelineWallTimeMs: performance.now() - start,
         oracleHashes: metadata.oracle.sha256,
@@ -313,12 +323,14 @@ export async function measure(args = process.argv.slice(2), root = resolve('.'))
     cost: results.reduce((n, r) => n + r.cost, 0),
     isModelBaseline: !verification,
   });
-  write(join(destination, 'plan.json'), {
-    ...plan,
-    baseline: 'B1',
-    status: verification ? 'pipeline-verified-not-model-measurement' : 'measured-and-frozen',
-    results: results.map((r) => r.runId),
-  });
+  write(
+    join(destination, 'plan.json'),
+    b1Plan(
+      plan,
+      verification,
+      results.map((r) => r.runId),
+    ),
+  );
   const hashes = {};
   function inventory(dir, prefix = '') {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {

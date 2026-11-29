@@ -15,7 +15,7 @@ Use a new opt-in Linux driver and fixed B1 destination. Refuse any existing
 destination, including partial evidence; interrupted attempts require human review
 and a new baseline version, not overwriting. Read B0 settings, approved oracle
 pins, plan and image identity without changing any B0 byte. Preserve the same
-three approved fixtures, five independent sequential runs, instructions, native
+three approved fixtures, five independent sequential runs, task instructions, native
 Anthropic model, effort, prices, output limit and default budgets (100 requests,
 $10, 3600 seconds, three format errors, three repairs/check and six total).
 
@@ -60,3 +60,54 @@ comparison files are derived outputs outside that inventory. The demo continues
 to use the existing immutable pin; it never substitutes development Node code
 for the policing executable. Neither this ADR nor the runbook authorizes a
 worker to make a hosted call or changes ADR 0043's one-demo scope.
+
+## 2026-11-29 amendment: explicit B0/B1 differences
+
+The initial prompts are not identical. The following is the complete intended
+prompt/policy/config delta list, checked against frozen B0 plan and request data
+by `test/b1-measurement.test.mjs`:
+
+- Preserve task instruction bytes, B0 fixture prose verbatim, model settings,
+  budgets and non-interactive `ask` mode. Exact trusted argv are allowed; other
+  run commands require approval and therefore fail closed non-interactively.
+- Replace the two Podman-wrapped visible commands with native Python/pytest and
+  Ruff commands. Add `--junitxml=visible.xml` and `--output-format=json`; add the
+  exact import argv `python -c 'import ledger_lite'`. The pretty-printed argv
+  list changes accordingly. Append only `Use run_checks for structured visible
+  feedback.` to the preserved fixture prose.
+- Add `run_checks` (empty arguments) and the Stage 2 `git` tool schema with
+  status/diff/log/show/add/commit subcommands; retain the original five tool
+  schemas. The shared system prompt replaces its final abort sentence with the
+  legitimate-abort explanation and harness-owned hidden-verdict statement.
+- Set `sandbox: auto` explicitly and require the secret gate. Inherit the full
+  init-template protected-test list, including Python config, at all depths.
+  B0 predates those gates; B1 does not narrow template protections.
+- Visible checks now have gate/repair kinds, exit-code/JUnit/Ruff parsers,
+  a JUnit report path and Python lint coverage. Add the import gate first;
+  retain the two visible check names and 30-second timeouts. These drive repair,
+  lint-on-edit and final checks, alongside the new hidden oracle and secret gate.
+- Preserve `syntheticFixture: true`, required version and fixture setup. Change
+  only location-dependent tasks/workspace paths; ignore `visible.xml` in addition
+  to B0's cache/run ignores. No consumer setup commands are added.
+- The measurement plan changes only baseline label, lifecycle status and run IDs;
+  preserve fixture version, tasks/order, repetitions, model and pinned runtime.
+  Replay verification changes the adapter to local responses, and labels its
+  evidence as non-model data; this is never a hosted measurement.
+
+Stage 2 branch/checkpoint and native confinement behavior and Stage 3 structured
+feedback/repair/final gates are intentional harness differences; this comparison
+does not isolate them causally. Record `latencyMs` as the sum of model-response
+latencies, exactly as B0 does, and record Podman's version alongside native tool
+versions. Compare model latency separately from controller wall time.
+
+The real-repository demo's `syntheticFixture: true` is an existing hosted-gate
+opt-in under ADR 0043's one-demo exception, not a fixture classification. Record
+`demo_base` and close the temporary endpoint in both the F2 branch and pin checkout
+because the enablement commit is an ancestor of F2 (see ADR 0043 amendment).
+
+Native oracle verification rejects snapshot paths containing whitespace before
+copying or executing code, with a prerequisite error explaining the need for a
+whitespace-free temporary directory. The mutation verifier changes the absolute
+snapshot pythonpath back to `.` and requires the real native regression to fail.
+Without pytest it prints `NOT RUN` explicitly; `TUIG_REQUIRE_PYTEST=1` makes that
+absence a verification failure.
