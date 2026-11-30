@@ -1,8 +1,19 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { bwrapArgv } from './linux-bwrap.js';
+import { supervisedBwrapArgv } from './linux-supervisor.js';
 import { seatbeltArgv } from './macos-seatbelt.js';
 
 /**
@@ -21,6 +32,8 @@ export type SandboxSpec = {
   hidden: string[];
   /** Read-only exceptions inside hidden locations, such as tool installs. */
   readOnly: string[];
+  /** Count only: diagnostics must not disclose ignored personal paths. */
+  ignoredPathEntries?: number;
 };
 
 function canonical(path: string): string {
@@ -49,10 +62,67 @@ const CREDENTIAL_CHILDREN = [
   '.docker',
   '.kube',
   '.azure',
+  '.npmrc',
+  '.pypirc',
 ];
 
 function inside(parent: string, path: string): boolean {
   return path === parent || path.startsWith(parent.endsWith('/') ? parent : parent + '/');
+}
+
+// A lexical check supplements the real home: WSL profiles need not belong to
+// the current Linux user, and mount roots can have no credential files yet.
+function sensitive(path: string, home: string): boolean {
+  return (
+    inside(path, home) ||
+    /\/(?:\.local|\.config|\.cache|\.var)$/.test(path) ||
+    /^\/(?:mnt|media|Volumes)(?:\/[^/]+)?$/.test(path) ||
+    /^\/(?:home|Users)(?:\/[^/]+)?$/.test(path) ||
+    /^\/mnt\/[^/]+\/(?:Users|Documents and Settings)(?:\/[^/]+)?$/i.test(path) ||
+    path
+      .split('/')
+      .some(
+        (part) =>
+          part.toLowerCase() === 'appdata' ||
+          CREDENTIAL_CHILDREN.includes(part) ||
+          /^(?:\.env(?:\..*)?|credentials.*|id_.*)$/i.test(part),
+      )
+  );
+}
+
+/** Inspect the proposed mount's children, never broaden to find an install. */
+function safeToolTree(path: string, home: string): boolean {
+  try {
+    if (sensitive(path, home)) return false;
+    const children = readdirSync(path, { withFileTypes: true });
+    if (children.length > 4096) return false;
+    return children.every((child) => {
+      if (['home', 'Users', 'Documents and Settings', 'AppData'].includes(child.name)) return false;
+      if (sensitive(join(path, child.name), home)) return false;
+      return !child.isSymbolicLink() || !sensitive(realpathSync(join(path, child.name)), home);
+    });
+  } catch {
+    return false;
+  }
+}
+
+// Windows interop is unnecessary. Only these native tool directories on DrvFs
+// are needed by tuig's prepared WSL toolchain; their prefix is inspected too.
+function nativeToolDirectory(path: string): boolean {
+  return ['node', 'rg', 'bwrap', 'bun', 'gitleaks'].some((name) => {
+    let fd: number | undefined;
+    try {
+      const file = join(path, name);
+      if (!statSync(file).isFile()) return false;
+      fd = openSync(file, 'r');
+      const magic = Buffer.alloc(4);
+      return readSync(fd, magic, 0, 4, 0) === 4 && magic.equals(Buffer.from([127, 69, 76, 70]));
+    } catch {
+      return false;
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+  });
 }
 
 /**
@@ -65,6 +135,8 @@ export function sandboxSpec(options: {
   writable: string[];
   realHome?: string;
   extraReadOnly?: string[];
+  path?: string;
+  runtimeExecutable?: string;
 }): SandboxSpec {
   const home = canonical(options.realHome ?? homedir());
   const hidden = [
@@ -74,24 +146,49 @@ export function sandboxSpec(options: {
     .map(canonical)
     .filter((path, index, all) => path !== '/' && all.indexOf(path) === index);
   const writable = options.writable.map(canonical);
-  // Tool installs (PATH directories, the Node runtime) that live under hidden roots stay readable.
-  const tools = [
-    ...(process.env.PATH ?? '').split(delimiter).filter((entry) => isAbsolute(entry)),
-    dirname(process.execPath),
-    ...(options.extraReadOnly ?? []),
-  ]
-    .map((entry) => canonical(dirname(entry)))
-    .filter((entry) => hidden.some((root) => inside(root, entry) && entry !== root))
-    .filter((entry) => !writable.some((path) => inside(path, entry)))
-    // Never re-expose a home-like directory, e.g. a PATH entry of ~/bin whose parent is ~.
-    .filter((entry) => !CREDENTIAL_CHILDREN.some((child) => existsSync(join(entry, child))))
-    .filter((entry, index, all) => all.indexOf(entry) === index);
-  return { cwd: canonical(options.cwd), writable, hidden, readOnly: tools };
+  const runtime = canonical(options.runtimeExecutable ?? process.execPath);
+  // Node needs its adjacent lib/share resources (not merely bin).
+  const runtimeBin = dirname(runtime);
+  const runtimePrefix = runtimeBin.endsWith('/bin') ? dirname(runtimeBin) : runtimeBin;
+  const tools: string[] = [];
+  let ignoredPathEntries = 0;
+  const expose = (supplied: string, fromPath: boolean, runtimeInstall = false): void => {
+    if (!isAbsolute(supplied)) return;
+    const entry = canonical(supplied);
+    if (!hidden.some((root) => inside(root, entry))) return;
+    if (writable.some((path) => inside(path, entry))) return;
+    if (
+      hidden.includes(entry) ||
+      sensitive(entry, home) ||
+      (inside('/mnt', entry) && !runtimeInstall && !nativeToolDirectory(entry)) ||
+      !safeToolTree(entry, home)
+    ) {
+      if (fromPath) ignoredPathEntries++;
+      return;
+    }
+    if (!tools.includes(entry)) tools.push(entry);
+  };
+  expose(runtimePrefix, false, true);
+  for (const entry of (options.path ?? process.env.PATH ?? '').split(delimiter)) {
+    if (!isAbsolute(entry)) continue;
+    const exact = canonical(entry);
+    if (!hidden.some((root) => inside(root, exact))) continue;
+    if (writable.some((path) => inside(path, exact))) continue;
+    const prefix = dirname(exact);
+    // Preserve native install resources without widening to an XDG base or
+    // Windows profile. Interop directories never qualify as native installs.
+    const nativeMount = !inside('/mnt', exact) || nativeToolDirectory(exact);
+    if (nativeMount && !sensitive(prefix, home) && safeToolTree(prefix, home))
+      expose(prefix, true, inside('/mnt', exact));
+    else expose(exact, true);
+  }
+  for (const entry of options.extraReadOnly ?? []) expose(entry, false);
+  return { cwd: canonical(options.cwd), writable, hidden, readOnly: tools, ignoredPathEntries };
 }
 
 export function sandboxArgv(sandbox: Sandbox, spec: SandboxSpec, argv: string[]): string[] {
   return sandbox.kind === 'bwrap'
-    ? bwrapArgv(sandbox.executable, spec, argv)
+    ? supervisedBwrapArgv(bwrapArgv(sandbox.executable, spec, argv))
     : seatbeltArgv(sandbox.executable, spec, argv);
 }
 

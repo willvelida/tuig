@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { envelope, type Envelope } from '../envelope.js';
 import { cliError } from '../errors.js';
 import { CLI_NAME } from '../name.js';
-import { detectSandbox } from '../../sandbox/index.js';
+import { detectSandbox, sandboxSpec } from '../../sandbox/index.js';
 import { selfHostConfig, verifySelfHost } from '../../engine/self-host.js';
 import {
   git,
@@ -66,6 +66,7 @@ export function doctor(
     );
   }
   if (platform === 'darwin' || platform === 'linux') {
+    const ignored = sandboxSpec({ cwd, writable: [] }).ignoredPathEntries ?? 0;
     const name = platform === 'darwin' ? 'sandbox-exec' : 'bwrap';
     // Without an injected probe, check that the sandbox actually confines a command, not just that it exists.
     const working = options.probe ? null : detectSandbox(platform);
@@ -80,7 +81,10 @@ export function doctor(
     add(
       'sandbox',
       r.ok,
-      r.detail,
+      r.detail +
+        (ignored > 0
+          ? ' Warning: unsafe or unverifiable PATH entries under hidden roots are ignored; use a clean native PATH (WSL: appendWindowsPath=false in /etc/wsl.conf).'
+          : ''),
       'Install or enable ' +
         name +
         ' before auto-edit or auto runs (they refuse to run without it).',

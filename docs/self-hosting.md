@@ -13,6 +13,15 @@ regular aarch64 package is selected. On x64 the resolver selects regular x64,
 **not a -baseline variant**: CPUs needing Bun's baseline distribution require a
 separately reviewed compatible compiler/resolver setup; no automatic fallback.
 
+Use a clean PATH with native tool installs only. Sandbox mounts reject Windows
+interop entries, home/profile ancestors and XDG data bases; doctor warns when
+entries under hidden roots are ignored, without printing personal paths. On WSL,
+set `[interop]` / `appendWindowsPath=false` in `/etc/wsl.conf` and restart WSL
+when convenient, or set a clean PATH for the command. Windows `.exe` tools are
+not needed. Prepared native Node/ripgrep/bubblewrap installs on DrvFs remain
+available through their narrow, inspected install prefixes; never add a drive,
+home, Windows profile, AppData or `~/.local` itself to PATH.
+
 Only the owner performs these later commands, choosing a reviewed commit/tag:
 
 ```sh

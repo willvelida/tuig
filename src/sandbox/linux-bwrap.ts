@@ -12,6 +12,10 @@ export function bwrapArgv(bwrap: string, spec: SandboxSpec, argv: string[]): str
     '--die-with-parent',
     '--new-session',
     '--unshare-all',
+    // The command itself is namespace init. Killing it tears down every
+    // descendant, including sessions created with setsid, without a surviving
+    // intermediate bwrap reaper keeping the namespace alive.
+    '--as-pid-1',
     '--ro-bind',
     '/',
     '/',

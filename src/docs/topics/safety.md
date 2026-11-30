@@ -17,3 +17,13 @@ When a call needs approval and run has a terminal, tuig prompts on the controlli
 Tool commands and checks run in their own process group. On timeout or cancellation the whole group gets SIGTERM, then SIGKILL after a grace period, and anything left behind when the leader exits is reaped the same way. A descendant that leaves the group (setsid) cannot make the harness wait; containing it needs the OS sandbox. Tools never receive the parent environment: only PATH, LANG, LC_ALL and the Git hook overrides pass through, HOME and TMPDIR point to a fresh temporary directory, and policy.passEnv may add named variables (never the model credential). Arguments naming ~/.ssh, ~/.aws, ~/.config, ~/.netrc, ~/.docker, ~/.kube, ~/.gnupg and similar are denied, and kill-family commands are denied so an agent cannot signal the harness by name.
 
 When a working OS sandbox is available, every run tool command and check runs inside it. Linux uses bubblewrap: the system is read-only, the real home, /mnt, /media and /root are hidden, only the worktree and the tool's temporary home are writable, and network, PID, IPC and UTS namespaces are unshared, so tools cannot reach the network, see or signal the harness, or outlive it. macOS uses sandbox-exec with a profile that denies network access, writes outside the worktree and temporary home, reads of the home directory except re-exposed tool installs, and signals to processes outside the sandbox. doctor reports sandbox degraded unless a probe command actually runs confined. auto-edit and auto require a working sandbox and refuse to run without one; sandbox: off is accepted only in plan and ask.
+
+Use a clean PATH containing native tool installs only. Hidden-root exceptions are
+limited to inspected install prefixes or exact bin directories; drive roots,
+home/profile ancestors, XDG data bases and credential-bearing directories stay
+hidden. Windows interop PATH entries are ignored, with a path-free doctor warning.
+On WSL, use `[interop]` with `appendWindowsPath=false` in `/etc/wsl.conf`, or set
+a clean PATH for tuig. Windows `.exe` interop is unnecessary; narrow prepared
+native ELF tool installs on DrvFs remain supported. Linux also supervises the
+bubblewrap monitor by direct PID and watches harness liveness; the command is
+PID 1 in its private namespace, so killing it tears down escaped descendants.

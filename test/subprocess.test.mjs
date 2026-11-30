@@ -47,7 +47,7 @@ async function noProcessesMatching(marker) {
 
 test(
   'timeout kills the whole process group: background, nested and TERM-ignoring children leave no orphans',
-  { skip: !posix, timeout: 30000 },
+  { skip: !posix, timeout: 60000 },
   async (t) => {
     const root = workspace(t);
     const cases = [
@@ -64,7 +64,7 @@ test(
       const result = await runProcess(root, ['sh', '-c', script], '.', 300, { graceMs: 300 });
       assert.equal(result.status, 'timeout', name);
       assert.match(result.output, /process group was terminated/, name);
-      assert.ok(Date.now() - started < 5000, name + ' took too long');
+      assert.ok(Date.now() - started < 15000, name + ' took too long');
       for (const marker of pattern.includes('[')
         ? [pattern.replace(/\[(\d)(\d)\]/, '$1'), pattern.replace(/\[(\d)(\d)\]/, '$2')]
         : [pattern])

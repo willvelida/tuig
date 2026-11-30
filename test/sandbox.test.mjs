@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { detectSandbox, sandboxSpec } from '../dist/sandbox/index.js';
+import { detectSandbox, sandboxArgv, sandboxSpec } from '../dist/sandbox/index.js';
 import { bwrapArgv } from '../dist/sandbox/linux-bwrap.js';
 import { seatbeltProfile } from '../dist/sandbox/macos-seatbelt.js';
 import { runProcess } from '../dist/runner/tools/run.js';
@@ -404,5 +404,203 @@ test(
       events.filter((e) => e.type === 'tool_call').map((e) => [e.data.id, e.data.status]),
     );
     assert.equal(calls.n, 'nonzero_exit');
+  },
+);
+
+test(
+  'owner PATH never re-exposes drive, profile or XDG bases; native Node prefix remains usable',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const { root, worktree } = dirs(t);
+    const home = join(root, 'home');
+    const node = join(home, '.nvm', 'versions', 'node', 'v24');
+    for (const directory of [join(home, '.local', 'bin'), join(node, 'bin')])
+      mkdirSync(directory, { recursive: true });
+    const old = process.env.PATH;
+    const ownerPath = [
+      '/mnt/c/Windows',
+      '/mnt/c/Windows/System32',
+      '/mnt/c/Program Files/Tool/bin',
+      '/mnt/c/Users/owner/AppData/Roaming/npm',
+      '/mnt/c/Users/owner/AppData/Local/Microsoft/WindowsApps',
+      join(home, '.local', 'bin'),
+      join(node, 'bin'),
+    ].join(':');
+    process.env.PATH = ownerPath;
+    t.after(() => {
+      process.env.PATH = old;
+    });
+    const spec = sandboxSpec({
+      cwd: worktree,
+      writable: [worktree],
+      realHome: home,
+      runtimeExecutable: join(node, 'bin', 'node'),
+      path: [
+        '/mnt/c/Windows',
+        '/mnt/c/Windows/System32',
+        '/mnt/c/Program Files/Tool/bin',
+        '/mnt/c/Users/owner/AppData/Roaming/npm',
+        '/mnt/c/Users/owner/AppData/Local/Microsoft/WindowsApps',
+        join(home, '.local', 'bin'),
+        join(node, 'bin'),
+      ].join(':'),
+    });
+    for (const forbidden of [
+      '/mnt/c',
+      '/mnt/c/Users',
+      '/mnt/c/Users/owner',
+      '/mnt/c/Users/owner/AppData/Roaming',
+      '/mnt/c/Users/owner/AppData/Local',
+      home,
+      join(home, '.local'),
+    ])
+      assert.equal(spec.readOnly.includes(forbidden), false, forbidden);
+    assert.ok(spec.readOnly.includes(node), 'Node install resources must remain readable');
+    assert.ok(
+      spec.readOnly.includes(join(home, '.local', 'bin')),
+      'only the exact safe XDG bin is needed',
+    );
+    assert.ok(spec.ignoredPathEntries >= 5);
+  },
+);
+
+test(
+  'unsafe, credential-bearing and home-bearing PATH prefixes fail closed',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const { root, worktree } = dirs(t);
+    const home = join(root, 'home');
+    mkdirSync(home);
+    const old = process.env.PATH;
+    t.after(() => {
+      process.env.PATH = old;
+    });
+    for (const child of ['.ssh', '.aws', '.npmrc', 'Users', 'home', 'AppData']) {
+      const prefix = join(home, 'tools-' + child);
+      mkdirSync(join(prefix, 'bin'), { recursive: true });
+      mkdirSync(join(prefix, child));
+      process.env.PATH = join(prefix, 'bin');
+      const spec = sandboxSpec({
+        cwd: worktree,
+        writable: [worktree],
+        realHome: home,
+        path: join(prefix, 'bin'),
+      });
+      assert.equal(spec.readOnly.includes(prefix), false, child);
+    }
+  },
+);
+
+test(
+  'doctor warns about ignored hidden PATH entries without disclosing their values',
+  { skip: process.platform !== 'linux' },
+  (t) => {
+    const old = process.env.PATH;
+    process.env.PATH = '/mnt/c/Users/private-owner/AppData/Local/WindowsApps:' + old;
+    t.after(() => {
+      process.env.PATH = old;
+    });
+    const report = doctor({ cwd: tmpdir(), probe: () => ({ ok: true, detail: 'available' }) });
+    const warning = report.data.checks.find((check) => check.name === 'sandbox');
+    assert.ok(warning, 'doctor must report ignored PATH entries');
+    assert.equal(warning.ok, true, 'ignored entries are safe; the warning is advisory');
+    assert.match(warning.detail, /Warning:.*PATH entries.*appendWindowsPath=false/);
+    assert.equal(JSON.stringify(warning).includes('private-owner'), false);
+  },
+);
+
+test(
+  'real sandbox does not expose PATH sibling canaries under an XDG-like directory',
+  { skip: skip || process.platform !== 'linux', timeout: 60000 },
+  async (t) => {
+    const { worktree } = dirs(t);
+    const personal = mkdtempSync(join(homedir(), '.tuig-path-canary-'));
+    t.after(() => rmSync(personal, { recursive: true, force: true }));
+    const bin = join(personal, '.local', 'bin');
+    mkdirSync(bin, { recursive: true });
+    const canary = join(personal, '.local', 'private');
+    mkdirSync(canary);
+    const file = join(canary, 'canary');
+    writeFileSync(file, 'PATH_SIBLING_PRIVATE');
+    const old = process.env.PATH;
+    process.env.PATH = bin + ':' + old;
+    t.after(() => {
+      process.env.PATH = old;
+    });
+    // Construct directly to exercise the real mount specification, independently
+    // of policy's credential-path argument denial.
+    const spec = sandboxSpec({ cwd: worktree, writable: [worktree] });
+    const command = sandboxArgv(sandbox, spec, ['/bin/cat', file]);
+    const result = spawnSync(command[0], command.slice(1), { encoding: 'utf8', timeout: 10000 });
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.equal(result.stdout.includes('PATH_SIBLING_PRIVATE'), false);
+    assert.equal(readFileSync(file, 'utf8'), 'PATH_SIBLING_PRIVATE');
+  },
+);
+
+test(
+  'sandbox supervisor cleans escaped descendants after abrupt harness death',
+  { skip: skip || process.platform !== 'linux', timeout: 60000 },
+  async (t) => {
+    const { root, worktree } = dirs(t);
+    const marker = join(worktree, 'ready');
+    const script = join(root, 'harness.mjs');
+    writeFileSync(
+      script,
+      `import { runProcess } from ${JSON.stringify(new URL('../dist/runner/tools/run.js', import.meta.url).href)};
+import { detectSandbox } from ${JSON.stringify(new URL('../dist/sandbox/index.js', import.meta.url).href)};
+await runProcess(${JSON.stringify(worktree)}, ['/bin/sh', '-c', 'setsid sleep 987679 & echo ready > ready; wait'], '.', 60000, { sandbox: detectSandbox() });`,
+    );
+    const harness = spawn(process.execPath, [script], { stdio: 'ignore' });
+    t.after(() => {
+      try {
+        harness.kill('SIGKILL');
+      } catch {}
+      spawnSync('pkill', ['-f', '^sleep 987679$']);
+    });
+    const deadline = Date.now() + 20000;
+    while (!existsSync(marker) && Date.now() < deadline)
+      await new Promise((done) => setTimeout(done, 50));
+    assert.ok(existsSync(marker), 'sandbox did not start');
+    harness.kill('SIGKILL');
+    await new Promise((done) => harness.on('close', done));
+    let live = [];
+    for (let attempt = 0; attempt < 100; attempt++) {
+      live = spawnSync('ps', ['-eo', 'stat=,args='], { encoding: 'utf8' })
+        .stdout.split('\n')
+        .filter((line) => line.includes('sleep 987679') && !line.trim().startsWith('Z'));
+      if (!live.length) break;
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    assert.deepEqual(live, [], 'escaped descendant outlived the harness');
+  },
+);
+
+test(
+  'supervisor directly kills a monitor that leaves the original process group',
+  { skip: process.platform !== 'linux', timeout: 60000 },
+  async (t) => {
+    const { root, worktree } = dirs(t);
+    const monitor = join(root, 'detached-monitor');
+    // Fault injection: emulate the observed monitor surviving outside the
+    // harness group, without relying on WSL reproducing its parent-death failure.
+    writeFileSync(monitor, '#!/bin/sh\necho ready > "$0.ready"\nexec setsid sleep 987678\n', {
+      mode: 0o755,
+    });
+    t.after(() => spawnSync('pkill', ['-f', '^sleep 987678$']));
+    await runProcess(worktree, ['/bin/true'], '.', 1000, {
+      sandbox: { kind: 'bwrap', executable: monitor },
+      graceMs: 300,
+    });
+    assert.ok(existsSync(monitor + '.ready'), 'fault-injection monitor must actually start');
+    let live = [];
+    for (let attempt = 0; attempt < 100; attempt++) {
+      live = spawnSync('ps', ['-eo', 'stat=,args='], { encoding: 'utf8' })
+        .stdout.split('\n')
+        .filter((line) => line.includes('sleep 987678') && !line.trim().startsWith('Z'));
+      if (!live.length) break;
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    assert.deepEqual(live, [], 'detached monitor survived direct cleanup');
   },
 );
