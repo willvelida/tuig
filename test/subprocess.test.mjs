@@ -124,7 +124,15 @@ test(
       data: { step, response },
     }));
     const runAbort = new AbortController();
-    setTimeout(() => runAbort.abort(), 400);
+    // Cancel only after the controller has entered tool execution, rather than
+    // racing Git/checkpoint setup on a loaded host.
+    const cancelWhenRunning = setInterval(() => {
+      if (readRun(runStore).events.some((event) => event.type === 'tool_intent')) {
+        clearInterval(cancelWhenRunning);
+        runAbort.abort();
+      }
+    }, 20);
+    t.after(() => clearInterval(cancelWhenRunning));
     const outcome = await control({
       root,
       store: runStore,
@@ -421,7 +429,7 @@ test(
       graceMs: 300,
     });
     assert.equal(result.status, 'timeout');
-    assert.ok(Date.now() - started < 3000, 'runProcess waited on an escaped descendant');
+    assert.ok(Date.now() - started < 15000, 'runProcess waited on an escaped descendant');
   },
 );
 

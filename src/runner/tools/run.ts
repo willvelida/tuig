@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, isAbsolute, join, relative } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { SAFE_GIT_ENV } from '../../engine/git.js';
 import { workspacePath } from './paths.js';
 import { sandboxArgv, sandboxSpec, type Sandbox } from '../../sandbox/index.js';
+import { sandboxEnvironment } from '../../sandbox/environment.js';
+import { startSandboxSupervisor } from '../../sandbox/linux-supervisor.js';
 
 export type ProcessResult = {
   output: string;
@@ -113,25 +115,8 @@ export async function runProcess(
           !isAbsolute(rel) && rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\')
         );
       };
-      if (options.checkTempIsolation && options.sandbox?.kind === 'bwrap') {
-        spec.hidden.push('/var/tmp');
-        // Nested fixture tools may live in the outer check's private /var/tmp.
-        // Re-expose only their exact PATH directories read-only, never /var/tmp itself.
-        spec.readOnly.push(
-          ...(process.env.PATH ?? '')
-            .split(delimiter)
-            .map((path) => {
-              try {
-                return realpathSync(path);
-              } catch {
-                return '';
-              }
-            })
-            .filter(
-              (path) => path.startsWith('/var/tmp/') && !spec.writable.some((w) => inside(w, path)),
-            ),
-        );
-      }
+      // The Linux spec always hides /var/tmp and exposes only checked tool
+      // prefixes there. Do not add unchecked PATH exceptions for visible checks.
       for (const suppliedPath of options.hiddenReadPaths ?? []) {
         const path = canonicalSandboxPath(suppliedPath, 'hidden read');
         if (spec.writable.some((w) => inside(w, path) || inside(path, w)))
@@ -140,19 +125,37 @@ export async function runProcess(
         spec.readOnly = spec.readOnly.filter((r) => !inside(r, path) && !inside(path, r));
       }
       const command = options.sandbox ? sandboxArgv(options.sandbox, spec, argv) : argv;
+      const toolEnv = minimalEnv(home, options.passEnv, options.pythonCacheIsolation);
       const child = spawn(command[0]!, command.slice(1), {
         cwd: dir,
-        env: minimalEnv(home, options.passEnv, options.pythonCacheIsolation),
-        detached: true,
+        env: options.sandbox ? sandboxEnvironment(toolEnv) : toolEnv,
+        // bwrap supplies the private PID namespace/session. Keep its monitor
+        // out of a new group-leader role so setsid cannot silently fork it.
+        detached: options.sandbox?.kind !== 'bwrap',
         shell: false,
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       });
+      let supervisor: ReturnType<typeof startSandboxSupervisor> | undefined;
+      if (options.sandbox?.kind === 'bwrap' && child.pid !== undefined) {
+        try {
+          supervisor = startSandboxSupervisor(child.pid);
+        } catch {
+          child.kill('SIGKILL');
+        }
+      }
       const signalGroup = (signal: NodeJS.Signals): void => {
+        // A monitor that changed its session still has a direct-PID watchdog.
+        supervisor?.kill(signal);
         if (child.pid === undefined) return;
         try {
           // A negative pid addresses the whole process group the child leads.
-          process.kill(process.platform === 'win32' ? child.pid : -child.pid, signal);
+          process.kill(
+            process.platform === 'win32' || options.sandbox?.kind === 'bwrap'
+              ? child.pid
+              : -child.pid,
+            signal,
+          );
         } catch {
           // ESRCH: the group is already gone.
         }

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { envelope, type Envelope } from '../envelope.js';
 import { cliError } from '../errors.js';
 import { CLI_NAME } from '../name.js';
-import { detectSandbox, sandboxSpec } from '../../sandbox/index.js';
+import { detectSandbox, sandboxSpec, sandboxPrerequisiteError } from '../../sandbox/index.js';
 import { selfHostConfig, verifySelfHost } from '../../engine/self-host.js';
 import {
   git,
@@ -76,7 +76,7 @@ export function doctor(
           ok: working !== null,
           detail: working
             ? working.kind + ' at ' + working.executable
-            : 'Unavailable or not working',
+            : (sandboxPrerequisiteError(platform) ?? 'Unavailable or not working'),
         };
     add(
       'sandbox',

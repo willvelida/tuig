@@ -67,7 +67,87 @@ to 15000 ms and its enclosing test deadline from 30000 to 60000 ms. Keep its
 no-orphan assertions unchanged. The ceiling includes spawn/sandbox scheduling
 and is not a precise process-kill latency benchmark under nested load.
 
-## Root-cause evidence and limits
+## Review round 1 hardening (2026-11-30)
+
+Only an exact PATH directory named `bin` can widen to its independently checked
+parent. In particular pnpm's `.local/share/pnpm` stays exact; fnm's
+`.local/state/fnm_multishells/<id>/bin` can expose only that session prefix.
+The `.local/share`, `.local/state` and macOS `Library` data bases are sensitive,
+along with the earlier XDG bases. A runtime executable outside `bin` exposes
+only its exact file after checking its containing directory; it cannot expose
+adjacent personal files. A runtime in an unsafe home/profile/data base is refused.
+
+Read-only mounts do not prevent Unix socket connections. Linux overlays all
+of `/run` (including `/run/user`, D-Bus, systemd user manager, Wayland, Pulse,
+PipeWire, Docker and rootful Podman endpoints), `/var/run` and `/var/tmp` with
+private tmpfs. `/tmp` already has private tmpfs (X11 and temporary ssh/gpg-agent
+sockets); home and mounted drives already hide user agents, rootless container
+state and `/mnt/wslg`. The network namespace isolates abstract Unix sockets.
+Reject socket-bearing tool-prefix candidates. Remove the visible-check runner's
+old unchecked `/var/tmp` PATH exception: all such tools now use the same checked
+prefix discovery, so a PATH directory containing a socket cannot reopen it.
+No tool needs these host IPC services. Worktree sockets remain deliberately
+reachable through the writable worktree; do not place host service sockets
+there. Unusual administrator-installed sockets outside these trees remain a
+limitation of a read-only host-root view; this is not an allow-list filesystem.
+
+Filter host IPC environment names even when explicitly listed in `passEnv`,
+including ssh/gpg agents, D-Bus, XDG runtime, display/Wayland, audio and container
+endpoints. Also refuse runtime socket path/URI values and values naming existing
+sockets. The runner passes filtered tool variables directly as the sandbox
+process's environment, never in argv or files (explicitly permitted variables
+can contain credentials). A sibling host watchdog starts with only fixed system
+PATH and receives only PID and kernel birth identity in argv. The runner signals
+that watchdog alongside the tool group so it can kill a detached monitor
+directly; the watchdog also detects harness reparenting.
+The watchdog has its own session so killing the harness's whole process group
+cannot also remove this cleanup defense. Explicitly allowed
+ordinary tool variables reach only the confined command. No shell expands
+environment values or command arguments.
+On macOS the existing `(deny network*)` remains the Unix/network connection
+restriction and the same environment filtering applies. Unix socket enforcement
+has not been verified on macOS here; treat host Unix IPC outside the worktree
+as a residual risk until a macOS socket acceptance run confirms Seatbelt's
+version-specific behavior. No blanket IPC exception is added.
+
+The watcher now reads its supervisor's kernel PPid and compares it with the
+original harness PID. Linux reparents children when a harness exits, even if
+the harness is an unreaped zombie; `kill -0` cannot establish this relationship
+and could also mistake a recycled PID for the harness. A missing PPid or failed
+wait fails closed. Require executable `/bin/sleep` before launching any child;
+the detection probe fails with the supervisor's clear prerequisite error when
+it is missing, and a later failed sleep breaks the watch and kills the child.
+Doctor reports the fixed helper prerequisite explicitly. The watchdog pins the
+monitor's `/proc/<pid>/stat` start time before accepting it as a kill target,
+so a reused monitor PID is not killed. For Linux sandbox commands the runner
+signals the monitor and watchdog directly, leaving session creation to bwrap;
+it does not make the monitor a group leader before launch. This also avoids
+`setsid` forking a second monitor behind the watchdog. Unsandboxed commands
+retain their original detached process-group cleanup.
+
+`--as-pid-1` runs the tool as init of its private PID namespace, rather than
+inserting bwrap's init/reaper. Linux gives PID 1 special default-signal behavior:
+programs should install handlers for graceful TERM/INT and reap children they
+create, since ordinary tools may not reap orphaned descendants. Unreaped zombies
+exist only for that command's bounded namespace lifetime. The supervisor kills
+the outer bwrap monitor with SIGKILL; namespace teardown kills all remaining
+processes, including PID 1 and separate sessions, without relying on init's
+default signal handling. This choice prioritizes bounded teardown; it does not
+promise conventional graceful init/reaper behavior inside the namespace.
+
+## Earlier root-cause evidence and limits
+
+### Additional owner-approved timing repairs (2026-11-30)
+
+The owner subsequently approved the two remaining existing timing flakes.
+Replace the controller cancellation test's unconditional 400 ms abort with a
+20 ms poll for its recorded `tool_intent`, then abort once tool execution has
+begun. This preserves the CANCELLED/tool-call/no-orphan assertions while
+removing dependence on Git/checkpoint setup completing inside 400 ms. The
+earlier direct-tool 300 ms cancellation remains unchanged. Widen the escaped
+process-group elapsed ceiling from 3000 to 15000 ms; retain its 300 ms execution
+timeout, 300 ms TERM grace, timeout result assertion and explicit stray-process
+cleanup. Neither change alters a production deadline or cancellation behavior.
 
 The original escaped-descendant test passed on fb6e738 under script -qec with
 both clean and owner-like Windows-interoperability PATHs. That does not reproduce

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import type { SandboxSpec } from './index.js';
 
 /**
@@ -26,8 +26,15 @@ export function bwrapArgv(bwrap: string, spec: SandboxSpec, argv: string[]): str
     '--tmpfs',
     '/tmp',
   ];
+  // A read-only socket still permits connections. Remove host runtime/IPC
+  // trees, including /var/run (normally a symlink to /run), and shared temp.
   // Hide personal data: the real home and mounted drives (WSL exposes Windows under /mnt).
-  for (const hidden of spec.hidden) if (existsSync(hidden)) args.push('--tmpfs', hidden);
+  for (const hidden of new Set(
+    [...spec.hidden, '/run', '/var/run', '/var/tmp']
+      .filter(existsSync)
+      .map((path) => realpathSync(path)),
+  ))
+    args.push('--tmpfs', hidden);
   // Re-expose what tools need, after hiding, so these mounts sit on top.
   for (const path of spec.readOnly) if (existsSync(path)) args.push('--ro-bind', path, path);
   for (const path of spec.writable) args.push('--bind', path, path);

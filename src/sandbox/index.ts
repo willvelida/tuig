@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import {
+  accessSync,
+  constants,
   closeSync,
   existsSync,
   mkdtempSync,
@@ -12,14 +14,14 @@ import {
   statSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
 import { bwrapArgv } from './linux-bwrap.js';
-import { supervisedBwrapArgv } from './linux-supervisor.js';
 import { seatbeltArgv } from './macos-seatbelt.js';
+import { sandboxEnvironment } from './environment.js';
 
 /**
- * The OS sandbox boundary. Callers only see this module, so the Linux and
- * macOS implementations can be replaced without touching the tools.
+ * The OS sandbox boundary. The runner also installs the Linux lifetime
+ * watchdog and filters the environment before spawning a confined command.
  */
 export type SandboxKind = 'bwrap' | 'seatbelt';
 export type Sandbox = { kind: SandboxKind; executable: string };
@@ -103,6 +105,17 @@ function hostMountRoots(): Set<string> | null {
 function sensitive(path: string, home: string): boolean {
   return (
     inside(path, home) ||
+    ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME'].some((name) => {
+      const base = process.env[name];
+      return base !== undefined && isAbsolute(base) && path === canonical(base);
+    }) ||
+    /\/(?:Documents|Downloads|Desktop|Pictures|Music|Videos|Public|\.var\/app)$/.test(path) ||
+    inside('/run', path) ||
+    inside('/var/run', path) ||
+    path === '/var/tmp' ||
+    /\/(?:\.local\/(?:share|state)|Library)(?:$|\/(?:Caches|Application Support|Preferences)$)/.test(
+      path,
+    ) ||
     /\/(?:\.local|\.config|\.cache|\.var)$/.test(path) ||
     /^\/(?:mnt|media|Volumes)(?:\/[^/]+)?$/.test(path) ||
     /^\/(?:home|Users)(?:\/[^/]+)?$/.test(path) ||
@@ -126,6 +139,7 @@ function safeToolTree(path: string, home: string): boolean {
     if (children.length > 4096) return false;
     let remaining = 4096 - children.length;
     return children.every((child) => {
+      if (child.isSocket()) return false;
       if (['home', 'Users', 'Documents and Settings', 'AppData'].includes(child.name)) return false;
       if (sensitive(join(path, child.name), home)) return false;
       // A sibling can itself be somebody's home without being named "home".
@@ -140,6 +154,7 @@ function safeToolTree(path: string, home: string): boolean {
         if (
           contents.some(
             (entry) =>
+              entry.isSocket() ||
               ['home', 'Users', 'Documents and Settings', 'AppData'].includes(entry.name) ||
               sensitive(join(path, child.name, entry.name), home),
           )
@@ -190,7 +205,9 @@ export function sandboxSpec(options: {
   const home = canonical(options.realHome ?? homedir());
   const hidden = [
     home,
-    ...(process.platform === 'linux' ? ['/mnt', '/media', '/root'] : ['/Volumes']),
+    ...(process.platform === 'linux'
+      ? ['/mnt', '/media', '/root', '/run', '/var/run', '/var/tmp']
+      : ['/Volumes']),
   ]
     .map(canonical)
     .filter((path, index, all) => path !== '/' && all.indexOf(path) === index);
@@ -229,7 +246,14 @@ export function sandboxSpec(options: {
     }
     if (!tools.includes(entry)) tools.push(entry);
   };
-  expose(runtimePrefix, false, true);
+  if (basename(runtimeBin) === 'bin') expose(runtimePrefix, false, true);
+  else if (
+    hidden.some((root) => inside(root, runtime)) &&
+    !mountRoot(runtimeBin) &&
+    safeToolTree(runtimeBin, home) &&
+    !sensitive(runtime, home)
+  )
+    tools.push(runtime);
   for (const entry of (options.path ?? process.env.PATH ?? '').split(delimiter)) {
     if (!isAbsolute(entry)) continue;
     const exact = canonical(entry);
@@ -248,7 +272,13 @@ export function sandboxSpec(options: {
     // Preserve native install resources without widening to an XDG base or
     // Windows profile. Interop directories never qualify as native installs.
     const nativeMount = !inside('/mnt', exact) || nativeToolDirectory(exact);
-    if (nativeMount && !mountRoot(prefix) && !sensitive(prefix, home) && safeToolTree(prefix, home))
+    if (
+      basename(exact) === 'bin' &&
+      nativeMount &&
+      !mountRoot(prefix) &&
+      !sensitive(prefix, home) &&
+      safeToolTree(prefix, home)
+    )
       expose(prefix, true, inside('/mnt', exact));
     else expose(exact, true);
   }
@@ -258,11 +288,24 @@ export function sandboxSpec(options: {
 
 export function sandboxArgv(sandbox: Sandbox, spec: SandboxSpec, argv: string[]): string[] {
   return sandbox.kind === 'bwrap'
-    ? supervisedBwrapArgv(bwrapArgv(sandbox.executable, spec, argv))
+    ? bwrapArgv(sandbox.executable, spec, argv)
     : seatbeltArgv(sandbox.executable, spec, argv);
 }
 
 let cached: { key: string; value: Sandbox | null } | undefined;
+
+/** A stable, path-free-of-personal-data diagnostic for the fixed host helper. */
+export function sandboxPrerequisiteError(
+  platform: NodeJS.Platform = process.platform,
+): string | null {
+  if (platform !== 'linux') return null;
+  try {
+    accessSync('/bin/sleep', constants.X_OK);
+    return null;
+  } catch {
+    return 'Sandbox supervisor requires executable /bin/sleep.';
+  }
+}
 
 /**
  * Find a sandbox that actually works here: present and able to run a probe
@@ -285,6 +328,10 @@ export function detectSandbox(
           : null
         : null;
   if (executable) {
+    if (sandboxPrerequisiteError(platform)) {
+      cached = { key, value: null };
+      return null;
+    }
     const sandbox: Sandbox = { kind: platform === 'linux' ? 'bwrap' : 'seatbelt', executable };
     const scratch = canonical(mkdtempSync(join(tmpdir(), 'tuig-sandbox-probe-')));
     try {
@@ -295,6 +342,7 @@ export function detectSandbox(
       ]);
       const result = spawnSync(argv[0]!, argv.slice(1), {
         cwd: scratch,
+        env: sandboxEnvironment({ PATH: path }),
         encoding: 'utf8',
         timeout: 10000,
       });
