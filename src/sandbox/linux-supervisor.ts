@@ -19,6 +19,9 @@ alive() {
   set -f
   set -- $record
   [ "$#" -ge 20 ] || return 1
+  # A namespace init may not reap this orphan promptly. Zombies are exited,
+  # even while their PID and start time still appear in procfs.
+  [ "$1" != Z ] && [ "$1" != X ] || return 1
   shift 19
   [ "$1" = "$birth" ]
 }

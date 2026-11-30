@@ -158,8 +158,10 @@ earlier claim that setup could read arbitrary host `/var/tmp` paths.
 The oracle-source regression asserts the production argv contains its explicit
 mask independently of default hidden trees. The existing mutation probe now
 detects removing that mask even for a source under `/var/tmp`. A watchdog-only
-zombie test uses a plain sleep process without PDEATHSIG. Production bwrap PID
-signals stop after Node reaps the monitor; process-group cleanup remains for
+zombie test uses a plain sleep process without PDEATHSIG. Watchdog monitor
+liveness also rejects zombie/dead procfs states: an outer namespace init
+may leave a killed orphan unreaped, and the watchdog must still exit promptly.
+Production bwrap PID signals stop after Node reaps the monitor; process-group cleanup remains for
 unsandboxed commands. The exported exec-mode supervisor helper is test-only;
 production always launches the sibling watchdog.
 
