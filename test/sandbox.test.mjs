@@ -680,3 +680,28 @@ test(
     assert.equal(readFileSync(canary, 'utf8'), 'WINDOWS_PROFILE_PRIVATE');
   },
 );
+
+test(
+  'a filesystem mounted below the standard drive depth is never re-exposed as a tool prefix',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const { root, worktree } = dirs(t);
+    const home = join(root, 'home');
+    const volume = join(home, 'mounted', 'volume');
+    const bin = join(volume, 'bin');
+    mkdirSync(bin, { recursive: true });
+    const old = process.env.PATH;
+    process.env.PATH = bin;
+    t.after(() => {
+      process.env.PATH = old;
+    });
+    const spec = sandboxSpec({
+      cwd: worktree,
+      writable: [worktree],
+      realHome: home,
+      extraMountRoots: [volume],
+    });
+    assert.equal(spec.readOnly.includes(volume), false, 'filesystem root must remain hidden');
+    assert.ok(spec.readOnly.includes(bin), 'only the exact safe directory may be exposed');
+  },
+);

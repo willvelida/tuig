@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   openSync,
   readSync,
+  readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
@@ -68,6 +69,33 @@ const CREDENTIAL_CHILDREN = [
 
 function inside(parent: string, path: string): boolean {
   return path === parent || path.startsWith(parent.endsWith('/') ? parent : parent + '/');
+}
+
+/** Filesystem roots can be mounted below /media/<user> or at arbitrary depths. */
+function hostMountRoots(): Set<string> | null {
+  if (process.platform !== 'linux') return new Set();
+  try {
+    const roots = new Set<string>();
+    const info = readFileSync('/proc/self/mountinfo', 'utf8');
+    if (info.length > 1024 * 1024) return null;
+    for (const line of info.trim().split('\n')) {
+      const fields = line.split(' ');
+      const path = fields[4];
+      if (!path || !fields[3]) return null;
+      // A narrow tool-subdirectory bind from an outer sandbox is not a drive
+      // root. It must still pass the same native-install and child checks.
+      if (fields[3] === '/')
+        roots.add(
+          path.replace(/\\([0-7]{3})/g, (_, octal: string) =>
+            String.fromCharCode(parseInt(octal, 8)),
+          ),
+        );
+    }
+    return roots.has('/') ? roots : null;
+  } catch {
+    // Without authoritative mount identity, expose no hidden-root exceptions.
+    return null;
+  }
 }
 
 // A lexical check supplements the real home: WSL profiles need not belong to
@@ -156,6 +184,8 @@ export function sandboxSpec(options: {
   extraReadOnly?: string[];
   path?: string;
   runtimeExecutable?: string;
+  /** Additional host-owned mount restrictions; never replaces kernel roots. */
+  extraMountRoots?: string[];
 }): SandboxSpec {
   const home = canonical(options.realHome ?? homedir());
   const hidden = [
@@ -165,6 +195,17 @@ export function sandboxSpec(options: {
     .map(canonical)
     .filter((path, index, all) => path !== '/' && all.indexOf(path) === index);
   const writable = options.writable.map(canonical);
+  const mountRoots = hostMountRoots();
+  for (const root of options.extraMountRoots ?? []) mountRoots?.add(canonical(root));
+  const mountRoot = (path: string): boolean => {
+    if (mountRoots === null || mountRoots.has(path)) return true;
+    if (process.platform !== 'darwin') return false;
+    try {
+      return statSync(path).dev !== statSync(dirname(path)).dev;
+    } catch {
+      return true;
+    }
+  };
   const runtime = canonical(options.runtimeExecutable ?? process.execPath);
   // Node needs its adjacent lib/share resources (not merely bin).
   const runtimeBin = dirname(runtime);
@@ -178,6 +219,7 @@ export function sandboxSpec(options: {
     if (writable.some((path) => inside(path, entry))) return;
     if (
       hidden.includes(entry) ||
+      mountRoot(entry) ||
       sensitive(entry, home) ||
       (inside('/mnt', entry) && !runtimeInstall && !nativeToolDirectory(entry)) ||
       !safeToolTree(entry, home)
@@ -197,7 +239,7 @@ export function sandboxSpec(options: {
     // Preserve native install resources without widening to an XDG base or
     // Windows profile. Interop directories never qualify as native installs.
     const nativeMount = !inside('/mnt', exact) || nativeToolDirectory(exact);
-    if (nativeMount && !sensitive(prefix, home) && safeToolTree(prefix, home))
+    if (nativeMount && !mountRoot(prefix) && !sensitive(prefix, home) && safeToolTree(prefix, home))
       expose(prefix, true, inside('/mnt', exact));
     else expose(exact, true);
   }

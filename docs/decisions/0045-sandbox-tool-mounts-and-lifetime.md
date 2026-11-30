@@ -27,6 +27,14 @@ only the exact PATH directory when independently safe. Never expose ~/.local
 merely because ~/.local/bin is on PATH. Inspect Node's minimal runtime prefix
 separately (the parent of bin, or its exact executable directory).
 
+Linux also reads the kernel mount table (bounded to 1 MiB) so filesystem roots
+mounted at unusual depths cannot become install prefixes. Missing or malformed
+mount identity disables hidden-root exceptions. Narrow subdirectory binds made
+by an outer sandbox remain eligible for the same native-tool/child inspection;
+they are not the enclosing filesystem's root. macOS additionally compares the
+candidate's filesystem identity with its parent's. Additional host-owned mount
+restrictions can only add refused roots, never remove kernel restrictions.
+
 Windows .exe interop is unnecessary for tuig's tools. Ignore /mnt PATH entries
 unless the exact directory contains a named native ELF tool (node, rg, bwrap,
 bun or gitleaks), with the same parent safety checks. This supports the owner's
