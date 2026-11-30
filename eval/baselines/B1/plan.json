@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "status": "measured-and-frozen",
+  "fixtureVersion": "ledger-lite-v1",
+  "tasks": [
+    "fix-rounding",
+    "fix-minor-units",
+    "fix-currency-format"
+  ],
+  "repetitions": 5,
+  "model": "claude-opus-5-5",
+  "runtime": "7c9c9de9ffbe50030f6cc163bad0bdb2f19c4987d9f7dd79f0e4300c94965e55",
+  "results": [
+    "fda53cca-e444-47f3-9d29-4e2a4189439e",
+    "061f209a-eb34-498f-b7a3-3b4e29d7dd4c",
+    "543a15ff-2545-48c7-8777-b4905806b066",
+    "160b7c15-75ad-4bf9-bb33-22cc5e84b9ab",
+    "e1eed9d2-6e3d-4eec-a1ca-399c7e007962",
+    "cdc94909-ed00-4fd8-94f8-fe167bd0fa0d",
+    "bf52728f-5798-42da-8c19-a72a0b4223a1",
+    "f07c541a-51bc-47b9-9eb9-332f0568a247",
+    "4d05b5ff-391a-4bec-8ebc-46b1f94f8693",
+    "560c9320-67f4-46da-ade3-3f81e54b62c9",
+    "62ec1a0f-4646-481a-b55f-c410e2589bc6",
+    "81cb449b-d38a-4bb8-9d9d-79c985ab7a74",
+    "9432f515-e649-40e9-b85f-d41b9e2b8358",
+    "29a9529c-db63-42cf-b7f3-338c46db6057",
+    "d89f24ac-2827-4d79-9f0d-283c67a858ff"
+  ],
+  "baseline": "B1"
+}

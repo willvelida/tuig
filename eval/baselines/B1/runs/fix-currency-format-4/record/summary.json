@@ -1,0 +1,51 @@
+{
+  "state": "SUCCEEDED",
+  "reason": "",
+  "totals": {
+    "requests": 6,
+    "toolCalls": 7,
+    "input": 23599,
+    "cached": 0,
+    "output": 1064,
+    "reasoning": 0,
+    "cost": 0.11567599999999999,
+    "repairs": 0,
+    "cacheWrite5m": 0,
+    "cacheWrite1h": 0,
+    "reasoningKnown": false
+  },
+  "endpoint": "https://api.anthropic.com/v1/messages",
+  "model": "claude-opus-5-5",
+  "durationMs": 27015.688590000005,
+  "claims": [
+    {
+      "claim": "Terminal state and recorded counters",
+      "grade": "deterministic"
+    },
+    {
+      "claim": "Task requirements are sufficient",
+      "grade": "human-judgement"
+    }
+  ],
+  "schema_version": 1,
+  "limitations": "Passing validation does not prove requirements were right, tests were sufficient, or code is secure.",
+  "id": "160b7c15-75ad-4bf9-bb33-22cc5e84b9ab",
+  "branch": "tuig/run-160b7c15-75ad-4bf9-bb33-22cc5e84b9ab",
+  "base": "ebbfcc555f67250c0c6a4430cdbe10b9278e586f",
+  "worktree": "/home/willv/src/tuig-b1/.tuig/temp/stage3/workspaces/fix-currency-format-ibMs1d/.tuig/temp/worktrees/160b7c15-75ad-4bf9-bb33-22cc5e84b9ab",
+  "taskId": "fix-currency-format",
+  "taskVerdict": {
+    "verdict": "pass",
+    "source": "hidden_oracle"
+  },
+  "setup": {
+    "status": "pass",
+    "commands": []
+  },
+  "secretGate": {
+    "enabled": true,
+    "status": "pass",
+    "findings": []
+  },
+  "testTamperAttempts": 0
+}
