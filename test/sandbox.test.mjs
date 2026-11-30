@@ -705,3 +705,26 @@ test(
     assert.ok(spec.readOnly.includes(bin), 'only the exact safe directory may be exposed');
   },
 );
+
+test(
+  'missing and non-directory PATH entries cannot expose their existing personal parent',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const { root, worktree } = dirs(t);
+    const home = join(root, 'home');
+    const parent = join(home, 'personal');
+    mkdirSync(parent, { recursive: true });
+    const file = join(parent, 'file');
+    writeFileSync(file, 'private data');
+    const old = process.env.PATH;
+    t.after(() => {
+      process.env.PATH = old;
+    });
+    for (const entry of [join(parent, 'missing'), file]) {
+      process.env.PATH = entry;
+      const spec = sandboxSpec({ cwd: worktree, writable: [worktree], realHome: home });
+      assert.equal(spec.readOnly.includes(parent), false, entry);
+      assert.ok(spec.ignoredPathEntries > 0);
+    }
+  },
+);

@@ -235,6 +235,15 @@ export function sandboxSpec(options: {
     const exact = canonical(entry);
     if (!hidden.some((root) => inside(root, exact))) continue;
     if (writable.some((path) => inside(path, exact))) continue;
+    try {
+      if (!statSync(exact).isDirectory()) {
+        ignoredPathEntries++;
+        continue;
+      }
+    } catch {
+      ignoredPathEntries++;
+      continue;
+    }
     const prefix = dirname(exact);
     // Preserve native install resources without widening to an XDG base or
     // Windows profile. Interop directories never qualify as native installs.

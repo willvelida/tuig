@@ -15,7 +15,9 @@ The existing timeout test is sensitive to nested-sandbox scheduling load.
 
 Keep legitimate native installation resources available, including the existing
 main regression's tools/node prefix. Inspect the canonical PATH directory and
-its immediate parent, never walk upwards looking for an installation. Refuse
+its immediate parent, never walk upwards looking for an installation. Require
+the PATH entry itself to be an existing directory before considering its parent;
+a stale entry or file must not expose an otherwise existing personal directory. Refuse
 hidden roots, mount/drive roots, the real home and its ancestors, Linux/macOS
 home roots and WSL Windows profile roots, XDG data bases (.local/.config/.cache/
 .var), AppData paths, credential path components and candidates containing an
