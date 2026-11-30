@@ -136,10 +136,11 @@ retain their original detached process-group cleanup.
 inserting bwrap's init/reaper. Linux gives PID 1 special default-signal behavior:
 programs should install handlers for graceful TERM/INT and reap children they
 create, since ordinary tools may not reap orphaned descendants. Unreaped zombies
-exist only for that command's bounded namespace lifetime. The supervisor kills
-the outer bwrap monitor with SIGKILL; namespace teardown kills all remaining
-processes, including PID 1 and separate sessions, without relying on init's
-default signal handling. This choice prioritizes bounded teardown; it does not
+exist only for that command's bounded namespace lifetime. The supervisor now
+kills namespace init directly with SIGKILL, then the outer bwrap monitor;
+namespace teardown kills all remaining processes, including separate sessions,
+without relying on init's default signal handling. This choice prioritizes
+bounded teardown; it does not
 promise conventional graceful init/reaper behavior inside the namespace.
 
 ## Review round 2 repairs (2026-12-01)
@@ -192,6 +193,40 @@ A real-sandbox regression kills the harness abruptly with an escaped descendant
 running; that is additional coverage, not a claim that the baseline fails it.
 
 ## Verification
+
+### Bubblewrap monitor lifetime repair (2026-12-01)
+
+Killing the outer monitor does not itself destroy the PID namespace. The earlier
+implementation depended on bwrap's parent-death signal reaching namespace init;
+CI with Ubuntu bubblewrap 0.11.1-1ubuntu0.3 demonstrated surviving init and
+`setsid` descendants. The same ARM64 package passes the three reported tests
+on aarch64 WSL kernel 5.15.167.4, which has no AppArmor user-namespace sysctl;
+the reported CI uses ubuntu-latest and disables that sysctl. CI's exact kernel
+and architecture were not supplied. A version-specific bwrap change has therefore
+not been established.
+
+Use bwrap's existing `--info-fd` protocol to obtain namespace init's host PID.
+The runner passes a dedicated host-only pipe directly to the sibling watchdog,
+then closes its own duplicate before yielding. The tool environment is still
+absent from watchdog argv/environment, and bwrap closes its info FD before
+executing the tool. Capture init's procfs start time and reject exited/reused
+identities just as for the monitor. On timeout, cancellation, monitor exit or
+harness death, SIGKILL init before killing the monitor. Linux then tears down
+the complete namespace independently of process groups and PDEATHSIG propagation.
+Read stat's final line before stripping its final command-name delimiter:
+namespace init can change its own comm to include newlines and fake stat fields.
+The pipe remains readable by the watchdog after abrupt harness death, and an
+already-exited monitor does not prevent consuming its init report. macOS keeps
+its existing seatbelt/group cleanup path.
+
+An additive real-bwrap regression removes `--die-with-parent` in a trusted test
+wrapper, retains all namespaces and `setsid`, and checks timeout, abrupt
+harness-death cleanup and cancellation of an init whose comm contains a
+newline/fake zombie state. Cancellation waits for readiness rather than assuming
+Node starts within a short fixed deadline under nested sandbox load.
+This deliberately breaks the former lifetime assumption
+without claiming to reproduce CI's kernel-specific trigger. Existing sandbox
+and process-isolation assertions remain intact.
 
 New owner-PATH unit coverage must reject drive/profile/XDG bases while preserving
 the nvm runtime prefix. Real sandbox canaries under a PATH directory's .local-like

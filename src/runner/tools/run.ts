@@ -132,6 +132,9 @@ export async function runProcess(
         spec.readOnly = spec.readOnly.filter((r) => !inside(r, path) && !inside(path, r));
       }
       const command = options.sandbox ? sandboxArgv(options.sandbox, spec, argv) : argv;
+      // A host-only pipe reports namespace init's host PID before the tool runs.
+      // The watchdog inherits its read end, including across abrupt harness death.
+      if (options.sandbox?.kind === 'bwrap') command.splice(1, 0, '--info-fd', '3');
       const toolEnv = minimalEnv(home, options.passEnv, options.pythonCacheIsolation);
       const child = spawn(command[0]!, command.slice(1), {
         cwd: dir,
@@ -140,13 +143,19 @@ export async function runProcess(
         // out of a new group-leader role so setsid cannot silently fork it.
         detached: options.sandbox?.kind !== 'bwrap',
         shell: false,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio:
+          options.sandbox?.kind === 'bwrap'
+            ? ['ignore', 'pipe', 'pipe', 'pipe']
+            : ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       });
       let supervisor: ReturnType<typeof startSandboxSupervisor> | undefined;
       if (options.sandbox?.kind === 'bwrap' && child.pid !== undefined) {
         try {
-          supervisor = startSandboxSupervisor(child.pid);
+          supervisor = startSandboxSupervisor(child.pid, child.stdio[3]);
+          // Only the watchdog reads this host-only channel. Close the harness's
+          // duplicate before yielding to the event loop.
+          child.stdio[3]?.destroy();
         } catch {
           child.kill('SIGKILL');
         }
@@ -181,8 +190,8 @@ export async function runProcess(
         // stop waiting for them one grace period after SIGKILL.
         drainTimer ??= setTimeout(
           () => {
-            child.stdout.destroy();
-            child.stderr.destroy();
+            child.stdout!.destroy();
+            child.stderr!.destroy();
             finish();
           },
           graceMs * 2 + 250,
@@ -208,8 +217,8 @@ export async function runProcess(
         chunks.push(data);
         if (isStdout) stdout.push(data);
       };
-      child.stdout.on('data', (data: Buffer) => collect(data, true));
-      child.stderr.on('data', collect);
+      child.stdout!.on('data', (data: Buffer) => collect(data, true));
+      child.stderr!.on('data', collect);
       // Background children keep the pipes open after the leader exits; reap them.
       child.on('exit', (code) => {
         exitCode = code;

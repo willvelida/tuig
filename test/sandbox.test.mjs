@@ -1137,6 +1137,111 @@ await runProcess(${JSON.stringify(worktree)}, ['/bin/sh', '-c', 'setsid sleep 98
 );
 
 test(
+  'namespace init cleanup survives a broken bwrap parent-death chain',
+  { skip: skip || process.platform !== 'linux', timeout: 60000 },
+  async (t) => {
+    const { root, worktree } = dirs(t);
+    const wrapper = join(root, 'bwrap-without-pdeathsig');
+    // Deliberately remove the propagation on which killing only the monitor
+    // depends. Keep the real namespaces and setsid escape in this regression.
+    writeFileSync(
+      wrapper,
+      '#!/usr/bin/python3\nimport os,sys\nbwrap=' +
+        JSON.stringify(sandbox.executable) +
+        '\nos.execv(bwrap,[bwrap]+[a for a in sys.argv[1:] if a!="--die-with-parent"])\n',
+      { mode: 0o755 },
+    );
+    t.after(() => spawnSync('pkill', ['-f', '^sleep 987680$']));
+    const result = await runProcess(
+      worktree,
+      ['/bin/sh', '-c', 'setsid sleep 987680 & echo ready; wait'],
+      '.',
+      1000,
+      { sandbox: { kind: 'bwrap', executable: wrapper }, graceMs: 300 },
+    );
+    assert.match(result.stdout, /ready/, 'the real namespace must start');
+    assert.equal(result.status, 'timeout');
+    let live = [];
+    for (let attempt = 0; attempt < 100; attempt++) {
+      live = spawnSync('ps', ['-eo', 'stat=,args='], { encoding: 'utf8' })
+        .stdout.split('\n')
+        .filter((line) => line.includes('sleep 987680') && !line.trim().startsWith('Z'));
+      if (!live.length) break;
+      await new Promise((done) => setTimeout(done, 30));
+    }
+    assert.deepEqual(live, [], 'namespace survived despite direct init cleanup');
+
+    const marker = join(worktree, 'ready');
+    const script = join(root, 'harness-without-pdeathsig.mjs');
+    writeFileSync(
+      script,
+      `import { runProcess } from ${JSON.stringify(new URL('../dist/runner/tools/run.js', import.meta.url).href)};
+const result = await runProcess(${JSON.stringify(worktree)}, ['/bin/sh','-c','setsid sleep 987681 & echo ready > ready; wait'], '.', 60000, { sandbox: ${JSON.stringify({ kind: 'bwrap', executable: wrapper })} }); console.error(JSON.stringify(result));`,
+    );
+    const harness = spawn(process.execPath, [script], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let harnessError = '';
+    harness.stderr.on('data', (data) => (harnessError += data.toString()));
+    t.after(() => {
+      harness.kill('SIGKILL');
+      spawnSync('pkill', ['-f', '^sleep 987681$']);
+    });
+    const deadline = performance.now() + 20000;
+    while (!existsSync(marker) && harness.exitCode === null && performance.now() < deadline)
+      await new Promise((done) => setTimeout(done, 30));
+    assert.ok(
+      existsSync(marker),
+      'fault-injection harness must start its namespace: ' + harnessError,
+    );
+    const closed = new Promise((done) => harness.once('close', done));
+    harness.kill('SIGKILL');
+    await closed;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      live = spawnSync('ps', ['-eo', 'stat=,args='], { encoding: 'utf8' })
+        .stdout.split('\n')
+        .filter((line) => line.includes('sleep 987681') && !line.trim().startsWith('Z'));
+      if (!live.length) break;
+      await new Promise((done) => setTimeout(done, 30));
+    }
+    assert.deepEqual(live, [], 'namespace survived abrupt death without PDEATHSIG');
+
+    t.after(() => spawnSync('pkill', ['-f', '^sleep 987682$']));
+    const controller = new AbortController();
+    const renamedMarker = join(worktree, 'renamed-ready');
+    const renaming = runProcess(
+      worktree,
+      [
+        process.execPath,
+        '-e',
+        "process.title='tool\\n) Z fake'; const child=require('child_process').spawn('setsid',['sleep','987682'],{stdio:'ignore'}); child.on('exit',()=>process.exit(0)); console.log('ready'); require('fs').writeFileSync('renamed-ready','ready'); setInterval(()=>{},1000)",
+      ],
+      '.',
+      30000,
+      { sandbox: { kind: 'bwrap', executable: wrapper }, graceMs: 300, signal: controller.signal },
+    );
+    let renamed;
+    try {
+      const readyDeadline = performance.now() + 20000;
+      while (!existsSync(renamedMarker) && performance.now() < readyDeadline)
+        await new Promise((done) => setTimeout(done, 30));
+      assert.ok(existsSync(renamedMarker), 'renamed init must start before cancellation');
+    } finally {
+      controller.abort();
+      renamed = await renaming;
+    }
+    assert.match(renamed.stdout, /ready/, renamed.output);
+    assert.equal(renamed.status, 'cancelled');
+    for (let attempt = 0; attempt < 100; attempt++) {
+      live = spawnSync('ps', ['-eo', 'stat=,args='], { encoding: 'utf8' })
+        .stdout.split('\n')
+        .filter((line) => line.includes('sleep 987682') && !line.trim().startsWith('Z'));
+      if (!live.length) break;
+      await new Promise((done) => setTimeout(done, 30));
+    }
+    assert.deepEqual(live, [], 'a newline in init comm must not defeat lifetime checks');
+  },
+);
+
+test(
   'supervisor directly kills a monitor that leaves the original process group',
   { skip: process.platform !== 'linux', timeout: 60000 },
   async (t) => {
