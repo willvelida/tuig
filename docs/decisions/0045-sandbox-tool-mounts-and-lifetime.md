@@ -87,12 +87,15 @@ Reject socket-bearing tool-prefix candidates. Remove the visible-check runner's
 old unchecked `/var/tmp` PATH exception: all such tools now use the same checked
 prefix discovery, so a PATH directory containing a socket cannot reopen it.
 No tool needs these host IPC services. Do not place host service sockets in the
-worktree. Round 2 additionally masks bound filesystem sockets listed by the host's
+worktree. Round 2 additionally masks absolute bound filesystem socket paths
+listed by the host's
 `/proc/net/unix` with read-only `/dev/null` binds after all other mounts, including
 administrator endpoints under `/nix` or `/var/snap`. Already hidden sockets need
 no extra bind. The table is bounded to 4 MiB and unavailable/oversized tables
-fail closed. This is a launch-time snapshot: newly bound sockets at previously
-absent paths remain a residual risk of the host-root view, which is not a
+fail closed. Relative socket names cannot be resolved from this table alone:
+their bind-time directory is not recorded. Those endpoints and newly bound
+sockets at previously absent paths remain residual risks of the host-root view,
+which is not a
 filesystem allow-list. Never expose host IPC through the worktree.
 
 Filter host IPC environment names even when explicitly listed in `passEnv`,
