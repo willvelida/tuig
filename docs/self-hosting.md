@@ -84,7 +84,13 @@ npm ci --ignore-scripts --no-audit --no-fund --cache "$TUIG_NPM_CACHE_SEED"
 export npm_config_cache=.tuig/temp/offline-npm-cache
 ```
 
-Setup can read the seed under /var/tmp; home, /tmp and /mnt are hidden. It copies
+Trusted setup alone receives a read-only bind of the canonical seed directory
+when `TUIG_NPM_CACHE_SEED` is explicitly listed in trusted `policy.passEnv`.
+The harness validates the existing directory with the tool-tree home, XDG,
+credential-child, socket and mount-root checks. Hidden roots themselves and
+overlaps with writable paths are refused; unsafe or missing seeds fail setup.
+Keep the seed outside PATH. Agent tools and checks receive no seed bind;
+`/var/tmp` stays hidden otherwise, as do home, `/tmp` and `/mnt`. Setup copies
 the cache and installs offline with scripts/audit/fund disabled, no network,
 before the protection baseline. Missing tarballs fail closed. Build uses the
 installed optional Bun platform executable, never its download-capable install

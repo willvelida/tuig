@@ -434,6 +434,20 @@ test(
     t.after(() => rmSync(source, { recursive: true, force: true }));
     const path = join(source, 'secret.py');
     writeFileSync(path, f.bytes);
+    // Assert the explicit mask independently of /var/tmp's default overlay.
+    // A fake monitor records the production runner's actual bwrap argv.
+    const monitor = join(f.repo, 'record-bwrap');
+    writeFileSync(monitor, '#!/bin/sh\nprintf "%s\\n" "$@"\n');
+    chmodSync(monitor, 0o755);
+    const recorded = await runProcess(f.repo, ['/bin/true'], '.', 5000, {
+      sandbox: { kind: 'bwrap', executable: monitor },
+      hiddenReadPaths: [source],
+    });
+    assert.ok(
+      recorded.stdout.split('\n').some((arg, i, all) => arg === '--tmpfs' && all[i + 1] === source),
+      'oracle source requires its own explicit mask',
+    );
+    assert.ok(!recorded.stdout.includes('--ro-bind\n' + source + '\n'));
     const argv = [
       process.execPath,
       '-e',

@@ -32,6 +32,8 @@ export type ProcessOptions = {
   pythonCacheIsolation?: boolean;
   /** Confined checks get a private /var/tmp; never a writable host temporary mount. */
   checkTempIsolation?: boolean;
+  /** Host-pinned setup only; agent arguments cannot request this exposure. */
+  setupNpmCacheSeed?: boolean;
 };
 
 function canonicalSandboxPath(path: string, purpose: string): string {
@@ -101,6 +103,11 @@ export async function runProcess(
         settled = false;
       const spec = sandboxSpec({
         cwd: dir,
+        ...(options.setupNpmCacheSeed &&
+        options.passEnv?.includes('TUIG_NPM_CACHE_SEED') &&
+        process.env.TUIG_NPM_CACHE_SEED !== undefined
+          ? { setupSeed: process.env.TUIG_NPM_CACHE_SEED }
+          : {}),
         writable: [
           workspacePath(root, '.'),
           home,
@@ -148,6 +155,11 @@ export async function runProcess(
         // A monitor that changed its session still has a direct-PID watchdog.
         supervisor?.kill(signal);
         if (child.pid === undefined) return;
+        if (
+          options.sandbox?.kind === 'bwrap' &&
+          (child.exitCode !== null || child.signalCode !== null)
+        )
+          return;
         try {
           // A negative pid addresses the whole process group the child leads.
           process.kill(

@@ -79,6 +79,7 @@ export async function executeCheck(
     }
     const result = await runProcess(root, check.argv, '.', check.timeoutSec * 1000, {
       ...options,
+      setupNpmCacheSeed: false,
       pythonCacheIsolation: true,
       checkTempIsolation: true,
     });

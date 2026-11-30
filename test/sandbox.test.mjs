@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -17,6 +18,9 @@ import { bwrapArgv } from '../dist/sandbox/linux-bwrap.js';
 import { seatbeltProfile } from '../dist/sandbox/macos-seatbelt.js';
 import { supervisedBwrapArgv } from '../dist/sandbox/linux-supervisor.js';
 import { runProcess } from '../dist/runner/tools/run.js';
+import { executeSetup, loadSetup } from '../dist/engine/setup.js';
+import { executeCheck } from '../dist/checks/execute.js';
+import { executeTool } from '../dist/runner/tools/index.js';
 import { initialize } from '../dist/engine/init.js';
 import { trustRepository } from '../dist/engine/trust.js';
 import { createRecord, readRun } from '../dist/engine/record.js';
@@ -29,6 +33,191 @@ const sandbox = detectSandbox();
 const requireSandbox = process.env.TUIG_REQUIRE_SANDBOX === '1';
 const skip = !sandbox && !requireSandbox;
 const usage = { input: 1, cached: 0, output: 1, reasoning: 0, cost: 0 };
+
+test(
+  'runner never signals a reaped bwrap monitor PID',
+  { skip: process.platform !== 'linux', timeout: 15000 },
+  async (t) => {
+    const { root, worktree } = dirs(t);
+    const monitor = join(root, 'monitor');
+    writeFileSync(monitor, '#!/bin/sh\necho $$\n/bin/sleep 0.2\n');
+    chmodSync(monitor, 0o755);
+    const originalKill = process.kill;
+    const reaped = [];
+    process.kill = function (pid, signal) {
+      if (pid > 0 && !existsSync('/proc/' + pid)) reaped.push(pid);
+      return originalKill.call(process, pid, signal);
+    };
+    try {
+      const result = await runProcess(worktree, ['/bin/true'], '.', 5000, {
+        sandbox: { kind: 'bwrap', executable: monitor },
+      });
+      assert.equal(result.status, 'ok', result.output);
+      const pid = Number(result.stdout.trim());
+      assert.ok(pid > 0);
+      assert.ok(!reaped.includes(pid), 'runner signalled a reaped monitor PID');
+    } finally {
+      process.kill = originalKill;
+    }
+  },
+);
+
+test(
+  'documented var tmp seed is read-only during trusted setup and hidden from tools and checks',
+  { skip: skip || process.platform !== 'linux', timeout: 30000 },
+  async (t) => {
+    const { worktree } = dirs(t);
+    const seed = mkdtempSync('/var/tmp/tuig-offline-npm-cache-');
+    t.after(() => rmSync(seed, { recursive: true, force: true }));
+    writeFileSync(join(seed, 'canary'), 'public offline cache');
+    const previousSeed = process.env.TUIG_NPM_CACHE_SEED;
+    const previousCache = process.env.npm_config_cache;
+    process.env.TUIG_NPM_CACHE_SEED = seed;
+    process.env.npm_config_cache = '.tuig/temp/offline-npm-cache';
+    t.after(() => {
+      for (const [name, value] of [
+        ['TUIG_NPM_CACHE_SEED', previousSeed],
+        ['npm_config_cache', previousCache],
+      ]) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+    const store = createRecord(worktree, 'seed-regression');
+    const options = { sandbox, passEnv: ['TUIG_NPM_CACHE_SEED', 'npm_config_cache'] };
+    const copy = loadSetup(realpathSync(new URL('..', import.meta.url)))[0];
+    assert.equal(copy.name, 'copy offline cache');
+    const readonly = {
+      name: 'seed read-only',
+      timeoutSec: 10,
+      argv: [
+        process.execPath,
+        '-e',
+        'try { require("fs").writeFileSync(process.env.TUIG_NPM_CACHE_SEED+"/written","bad"); process.exit(9); } catch {}',
+      ],
+    };
+    const setup = await executeSetup(worktree, [copy, readonly], store, options);
+    assert.equal(setup.status, 'pass', JSON.stringify(setup));
+    assert.equal(
+      readFileSync(join(worktree, '.tuig/temp/offline-npm-cache/canary'), 'utf8'),
+      'public offline cache',
+    );
+    const argv = [
+      process.execPath,
+      '-e',
+      'try { require("fs").readFileSync(process.env.TUIG_NPM_CACHE_SEED+"/canary"); process.exit(9); } catch {}',
+    ];
+    const check = await executeCheck(
+      worktree,
+      { name: 'seed hidden', argv, kind: 'gate', parser: 'exit-code', timeoutSec: 10 },
+      options,
+    );
+    assert.equal(check.passed, true, JSON.stringify(check));
+    const tool = await executeTool(
+      { id: 'seed', name: 'run', arguments: { argv, cwd: '.', timeoutMs: 10000 } },
+      {
+        root: worktree,
+        store,
+        ...options,
+        allowedCommands: [[process.execPath]],
+        approve: () => 'allow_once',
+      },
+    );
+    assert.equal(tool.status, 'ok', JSON.stringify(tool));
+    for (const unsafe of ['/var/tmp', '/tmp', '/dev', '/proc', homedir(), '/'])
+      assert.throws(() => sandboxSpec({ cwd: worktree, writable: [worktree], setupSeed: unsafe }));
+    // Without the trusted policy name, setup receives no exception either.
+    assert.equal(
+      (await executeSetup(worktree, [copy], store, { sandbox, passEnv: [] })).status,
+      'fail',
+    );
+  },
+);
+
+test(
+  'bound host socket remains denied after an otherwise visible writable bind',
+  { skip: skip || process.platform !== 'linux', timeout: 20000 },
+  async (t) => {
+    const { createServer } = await import('node:net');
+    const { worktree } = dirs(t);
+    const socketRoot = mkdtempSync('/tmp/tuig-bound-socket-');
+    t.after(() => rmSync(socketRoot, { recursive: true, force: true }));
+    const socket = join(socketRoot, 'socket');
+    const server = createServer((client) => client.end());
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(socket, resolve);
+    });
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+    const spec = sandboxSpec({ cwd: worktree, writable: [worktree, socketRoot] });
+    const command = sandboxArgv(sandbox, spec, [
+      process.execPath,
+      '-e',
+      'const c=require("net").connect(process.argv[1]); c.on("connect",()=>process.exit(9)); c.on("error",()=>process.exit(0));',
+      socket,
+    ]);
+    assert.ok(
+      command.some(
+        (arg, i) =>
+          arg === '--ro-bind' && command[i + 1] === '/dev/null' && command[i + 2] === socket,
+      ),
+    );
+    const result = spawnSync(command[0], command.slice(1), { encoding: 'utf8', timeout: 10000 });
+    assert.equal(result.status, 0, result.stderr);
+  },
+);
+
+test(
+  'watchdog alone kills a monitor without PDEATHSIG while its harness is a zombie',
+  { skip: skip || process.platform !== 'linux', timeout: 30000 },
+  async (t) => {
+    const { root } = dirs(t);
+    const harness = join(root, 'watchdog-harness.mjs');
+    const marker = join(root, 'ready');
+    const zombie = join(root, 'zombie');
+    writeFileSync(
+      harness,
+      `import {spawn} from 'node:child_process'; import {writeFileSync} from 'node:fs'; import {startSandboxSupervisor} from ${JSON.stringify(new URL('../dist/sandbox/linux-supervisor.js', import.meta.url).href)}; const child=spawn('/bin/sleep',['987679'],{stdio:'ignore'}); const watchdog=startSandboxSupervisor(child.pid); setTimeout(()=>writeFileSync(${JSON.stringify(marker)},JSON.stringify([child.pid,watchdog.pid])),200); setInterval(()=>{},1000);`,
+    );
+    const parentScript = join(root, 'watchdog-parent.py');
+    writeFileSync(
+      parentScript,
+      'import os,sys,time,signal\npid=os.fork()\nif pid==0: os.execv(sys.argv[1],sys.argv[1:3])\ndef reap(*args):\n try: os.kill(pid,signal.SIGKILL)\n except ProcessLookupError: pass\n os.waitpid(pid,0)\n sys.exit(0)\nsignal.signal(signal.SIGTERM,reap)\nwhile not os.path.exists(sys.argv[3]): time.sleep(.02)\nos.kill(pid,signal.SIGKILL)\nwhile ") Z " not in open("/proc/%d/stat"%pid).read(): time.sleep(.02)\nopen(sys.argv[4],"w").write(str(pid))\ntime.sleep(25)\nos.waitpid(pid,0)\n',
+    );
+    const parent = spawn('python3', [parentScript, process.execPath, harness, marker, zombie], {
+      stdio: 'ignore',
+    });
+    t.after(async () => {
+      if (parent.exitCode === null && parent.signalCode === null) {
+        const closed = new Promise((resolve) => parent.once('close', resolve));
+        parent.kill('SIGTERM');
+        await closed;
+      }
+      spawnSync('pkill', ['-f', '^/bin/sleep 987679$']);
+    });
+    const deadline = Date.now() + 15000;
+    while (!existsSync(zombie) && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.ok(existsSync(zombie), 'harness must actually be an unreaped zombie');
+    const pids = JSON.parse(readFileSync(marker, 'utf8'));
+    const live = (pid) => {
+      try {
+        return !readFileSync('/proc/' + pid + '/stat', 'utf8').includes(') Z ');
+      } catch {
+        return false;
+      }
+    };
+    for (let attempt = 0; attempt < 100 && pids.some(live); attempt++)
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.ok(
+      pids.every((pid) => !live(pid)),
+      'watchdog alone must kill monitor and exit',
+    );
+    assert.ok(
+      readFileSync('/proc/' + readFileSync(zombie, 'utf8') + '/stat', 'utf8').includes(') Z '),
+    );
+  },
+);
 
 test(
   'pnpm and fnm PATH entries never expose XDG bases or Trash',

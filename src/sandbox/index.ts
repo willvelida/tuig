@@ -197,6 +197,8 @@ export function sandboxSpec(options: {
   writable: string[];
   realHome?: string;
   extraReadOnly?: string[];
+  /** Trusted setup seed only: mandatory validated directory, never writable. */
+  setupSeed?: string;
   path?: string;
   runtimeExecutable?: string;
   /** Additional host-owned mount restrictions; never replaces kernel roots. */
@@ -283,6 +285,21 @@ export function sandboxSpec(options: {
     else expose(exact, true);
   }
   for (const entry of options.extraReadOnly ?? []) expose(entry, false);
+  if (options.setupSeed !== undefined) {
+    const supplied = options.setupSeed;
+    const seed = realpathSync(supplied);
+    if (
+      !isAbsolute(supplied) ||
+      !statSync(seed).isDirectory() ||
+      hidden.includes(seed) ||
+      ['/tmp', '/dev', '/proc'].some((root) => seed === canonical(root)) ||
+      mountRoot(seed) ||
+      !safeToolTree(seed, home) ||
+      writable.some((path) => inside(path, seed) || inside(seed, path))
+    )
+      throw new Error('Unsafe setup cache seed.');
+    if (!tools.includes(seed)) tools.push(seed);
+  }
   return { cwd: canonical(options.cwd), writable, hidden, readOnly: tools, ignoredPathEntries };
 }
 

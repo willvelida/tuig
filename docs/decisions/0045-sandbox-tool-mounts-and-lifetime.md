@@ -86,10 +86,14 @@ state and `/mnt/wslg`. The network namespace isolates abstract Unix sockets.
 Reject socket-bearing tool-prefix candidates. Remove the visible-check runner's
 old unchecked `/var/tmp` PATH exception: all such tools now use the same checked
 prefix discovery, so a PATH directory containing a socket cannot reopen it.
-No tool needs these host IPC services. Worktree sockets remain deliberately
-reachable through the writable worktree; do not place host service sockets
-there. Unusual administrator-installed sockets outside these trees remain a
-limitation of a read-only host-root view; this is not an allow-list filesystem.
+No tool needs these host IPC services. Do not place host service sockets in the
+worktree. Round 2 additionally masks bound filesystem sockets listed by the host's
+`/proc/net/unix` with read-only `/dev/null` binds after all other mounts, including
+administrator endpoints under `/nix` or `/var/snap`. Already hidden sockets need
+no extra bind. The table is bounded to 4 MiB and unavailable/oversized tables
+fail closed. This is a launch-time snapshot: newly bound sockets at previously
+absent paths remain a residual risk of the host-root view, which is not a
+filesystem allow-list. Never expose host IPC through the worktree.
 
 Filter host IPC environment names even when explicitly listed in `passEnv`,
 including ssh/gpg agents, D-Bus, XDG runtime, display/Wayland, audio and container
@@ -135,9 +139,28 @@ processes, including PID 1 and separate sessions, without relying on init's
 default signal handling. This choice prioritizes bounded teardown; it does not
 promise conventional graceful init/reaper behavior inside the namespace.
 
-## Earlier root-cause evidence and limits
+## Review round 2 repairs (2026-12-01)
 
-### Additional owner-approved timing repairs (2026-11-30)
+Trusted setup alone exposes the canonical existing directory named by
+`TUIG_NPM_CACHE_SEED`, and only when the trusted policy explicitly includes
+that name in `passEnv`. This harness-owned rule needs no agent-editable field.
+Apply the same safeToolTree home/XDG/credential/socket checks and mount-root
+refusals, reject hidden roots themselves and writable-path overlaps, and bind
+only that directory read-only. Missing or unsafe configured seeds fail closed.
+The documented seed under `/var/tmp` therefore works verbatim without adding
+anything to PATH. Agent tools and checks never enable this exception; checks
+explicitly disable it. `/var/tmp` remains hidden otherwise. This supersedes any
+earlier claim that setup could read arbitrary host `/var/tmp` paths.
+
+The oracle-source regression asserts the production argv contains its explicit
+mask independently of default hidden trees. The existing mutation probe now
+detects removing that mask even for a source under `/var/tmp`. A watchdog-only
+zombie test uses a plain sleep process without PDEATHSIG. Production bwrap PID
+signals stop after Node reaps the monitor; process-group cleanup remains for
+unsandboxed commands. The exported exec-mode supervisor helper is test-only;
+production always launches the sibling watchdog.
+
+## Additional owner-approved timing repairs (2026-11-30)
 
 The owner subsequently approved the two remaining existing timing flakes.
 Replace the controller cancellation test's unconditional 400 ms abort with a
@@ -148,6 +171,8 @@ earlier direct-tool 300 ms cancellation remains unchanged. Widen the escaped
 process-group elapsed ceiling from 3000 to 15000 ms; retain its 300 ms execution
 timeout, 300 ms TERM grace, timeout result assertion and explicit stray-process
 cleanup. Neither change alters a production deadline or cancellation behavior.
+
+## Earlier root-cause evidence and limits
 
 The original escaped-descendant test passed on fb6e738 under script -qec with
 both clean and owner-like Windows-interoperability PATHs. That does not reproduce
@@ -171,7 +196,8 @@ unchanged. Record Windows checks, baseline regression failures, six required
 interactive-like WSL suites, mutation/safety checks and two confined self-host
 check timings in the worker's verification report; failures remain explicit.
 
-Only the owner-approved sandbox implementation, the named subprocess test's two
-timing tolerances, additive sandbox regressions, doctor/docs and this ADR change.
+Changes include the owner-approved sandbox implementation, the named subprocess
+timing tolerances, additive sandbox regressions, doctor/docs, trusted setup and
+check phase wiring, and the Stage 3 oracle-mask regression.
 Frozen fixtures/B0 evidence, budgets, adapters, policy/trust/workspace/redaction,
-CI and ADRs 0001-0044 remain untouched.
+CI and ADRs 0001-0044 remain untouched except ADR 0042's dated correction note.

@@ -79,6 +79,7 @@ export async function executeSetup(
       try {
         output = await runProcess(root, command.argv, '.', command.timeoutSec * 1000, {
           ...options,
+          setupNpmCacheSeed: true,
           signal,
         });
       } catch {

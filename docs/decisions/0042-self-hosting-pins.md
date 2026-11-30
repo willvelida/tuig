@@ -5,6 +5,13 @@
 
 ## Context
 
+2026-12-01 owner-approved correction: trusted setup alone receives an explicit
+read-only bind for canonical `TUIG_NPM_CACHE_SEED` when trusted `policy.passEnv`
+permits that name, after the same home/XDG/credential/socket/tool-tree and
+mount-root validation. The documented `/var/tmp/tuig-offline-npm-cache-$(id -u)`
+seed works without PATH exceptions; agent tools and checks receive no seed
+bind and `/var/tmp` remains hidden otherwise. See ADR 0045 round 2.
+
 The code being edited must not supply its own policing harness. Step 3.5a
 prepares configuration and regression tests; only the owner installs a tagged
 pin and launches the later demo. No dependency or adapter change is needed.

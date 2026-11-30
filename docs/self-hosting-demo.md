@@ -43,6 +43,11 @@ export npm_config_cache=.tuig/temp/offline-npm-cache
 "$pinned" run --instruction 'Implement follow-up F2: scripts/self-host-tests.mjs should print an explicit "excluded N" count line when confined exclusions apply (and keep everything else identical), with a test in test/self-host.test.mjs.'
 ```
 
+The trusted setup phase exposes this validated seed directory read-only through
+the harness-owned `TUIG_NPM_CACHE_SEED` rule, enabled only by its existing
+`policy.passEnv` entry. Do not add the seed to PATH. Agent tools and checks
+cannot read the host seed; `/var/tmp` remains hidden outside that setup bind.
+
 `scripts/**` and `test/**` are protected. Read and approve or deny each interactive
 prompt; final protected diff approval may repeat paths already approved for an
 edit. A denial can prevent success. `summary.selfHost.protectedPathsTouched`

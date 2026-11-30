@@ -66,7 +66,7 @@ child=
 exit "$status"
 `;
 
-/** Keep a host supervisor in the harness's group and kill bwrap by direct PID. */
+/** Test-only exec-mode helper. Production uses startSandboxSupervisor's sibling watchdog. */
 export function supervisedBwrapArgv(argv: string[]): string[] {
   return [
     '/usr/bin/env',
