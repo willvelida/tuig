@@ -60,23 +60,26 @@ else
     while IFS= read -r line; do
       case "$line" in
         *'"child-pid": '*)
+          [ -z "$init" ] || continue
           candidate=\${line#*'"child-pid": '}
           candidate=\${candidate%%,*}
           case "$candidate" in ''|*[!0-9]*) exit 125;; esac
           [ "$candidate" -gt 1 ] || exit 125
           record=
-          while IFS= read -r line; do record=$line; done < /proc/"$candidate"/stat 2>/dev/null || break
+          while IFS= read -r line; do record=$line; done < /proc/"$candidate"/stat 2>/dev/null || continue
           record=\${record##*) }
           set -f
           set -- $record
           [ "$#" -ge 20 ] || exit 125
+          [ "$2" = "$child" ] && alive || exit 125
           shift 19
           initbirth=$1
           init=$candidate
-          break
           ;;
       esac
     done
+    # bwrap finishes its info JSON before releasing the tool. Closing early
+    # can SIGPIPE the monitor while it is still writing namespace fields.
     exec 0</dev/null
   fi
 fi

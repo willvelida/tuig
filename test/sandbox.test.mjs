@@ -1137,6 +1137,57 @@ await runProcess(${JSON.stringify(worktree)}, ['/bin/sh', '-c', 'setsid sleep 98
 );
 
 test(
+  'real bwrap command survives a slow info stream through EOF',
+  { skip: skip || process.platform !== 'linux', timeout: 30000 },
+  async (t) => {
+    const { root, worktree } = dirs(t);
+    const wrapper = join(root, 'bwrap-slow-info');
+    const drained = join(worktree, 'info-drained');
+    // Exec preserves the monitored PID and init's parent relationship. The
+    // relay holds back the JSON tail after child-pid; the command waits for
+    // successful forwarding, matching bwrap's own info-before-command barrier.
+    writeFileSync(
+      wrapper,
+      `#!/usr/bin/python3
+import os,sys,time
+output=os.dup(3)
+reader,writer=os.pipe()
+if os.fork()==0:
+ os.close(writer)
+ os.close(3)
+ with os.fdopen(reader,"rb") as source, os.fdopen(output,"wb",buffering=0) as target:
+  for line in source:
+   target.write(line)
+   if b'"child-pid": ' in line: time.sleep(.3)
+ open(${JSON.stringify(drained)},"w").write("drained")
+ os._exit(0)
+os.close(reader)
+os.close(output)
+os.dup2(writer,3)
+os.close(writer)
+os.execv(${JSON.stringify(sandbox.executable)},[${JSON.stringify(sandbox.executable)}]+sys.argv[1:])
+`,
+      { mode: 0o755 },
+    );
+    const result = await runProcess(
+      worktree,
+      [
+        process.execPath,
+        '-e',
+        `const fs=require('fs'); const timer=setInterval(()=>{ if(fs.existsSync(${JSON.stringify(drained)})){ clearInterval(timer); console.log('command ran'); } },20);`,
+      ],
+      '.',
+      10000,
+      { sandbox: { kind: 'bwrap', executable: wrapper }, graceMs: 300 },
+    );
+    assert.equal(result.status, 'ok', result.output);
+    assert.equal(result.exitCode, 0, result.output);
+    assert.equal(result.stdout.trim(), 'command ran');
+    assert.equal(readFileSync(drained, 'utf8'), 'drained');
+  },
+);
+
+test(
   'namespace init cleanup survives a broken bwrap parent-death chain',
   { skip: skip || process.platform !== 'linux', timeout: 60000 },
   async (t) => {

@@ -219,6 +219,15 @@ The pipe remains readable by the watchdog after abrupt harness death, and an
 already-exited monitor does not prevent consuming its init report. macOS keeps
 its existing seatbelt/group cleanup path.
 
+The watchdog drains the complete info stream through EOF before closing its
+read end: closing immediately after `child-pid` can SIGPIPE bwrap while it
+finishes the namespace JSON, before it releases the command. Before accepting
+init's PID/start-time identity, require its procfs parent to be the still-live,
+start-time-pinned monitor. A real-bwrap relay regression pauses after
+`child-pid` and requires the JSON tail to be forwarded before command completion.
+The fake-monitor supervisor tests are Linux-only; macOS must not enter this
+procfs-dependent path.
+
 An additive real-bwrap regression removes `--die-with-parent` in a trusted test
 wrapper, retains all namespaces and `setsid`, and checks timeout, abrupt
 harness-death cleanup and cancellation of an init whose comm contains a
