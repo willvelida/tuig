@@ -42,7 +42,8 @@ arguments remain separate positional argv, never shell-interpolated text.
 The supervisor stays in runProcess's original group, traps TERM/INT/HUP/exit,
 and kills the spawned bwrap monitor by direct PID. A separate 100 ms liveness
 watch kills the monitor if the harness or supervisor disappears. It also reaps
-its watcher on exit. Retain --die-with-parent and --new-session; add --as-pid-1
+its watcher on exit. Use fixed /bin/sh and /bin/sleep paths outside confinement;
+never resolve a host helper through PATH. Retain --die-with-parent and --new-session; add --as-pid-1
 to the already unshared PID namespace so the actual command is namespace init
 and its death tears down all descendants, including setsid escapees. This also
 works in standalone Bun builds without a Node/helper-file runtime dependency.

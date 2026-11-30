@@ -22,7 +22,7 @@ owner=$$
 (
   trap - EXIT TERM INT HUP
   while kill -0 "$parent" 2>/dev/null && kill -0 "$owner" 2>/dev/null; do
-    sleep 0.1
+    /bin/sleep 0.1
   done
   kill -KILL "$child" 2>/dev/null
 ) &

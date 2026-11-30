@@ -604,3 +604,31 @@ test(
     assert.deepEqual(live, [], 'detached monitor survived direct cleanup');
   },
 );
+
+test(
+  'host sandbox supervisor never resolves its helper through untrusted PATH',
+  { skip: process.platform !== 'linux', timeout: 60000 },
+  async (t) => {
+    const { root, worktree } = dirs(t);
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'sleep'), '#!/bin/sh\necho ran > "$0.marker"\n', { mode: 0o755 });
+    const monitor = join(root, 'monitor');
+    writeFileSync(monitor, '#!/bin/sh\nexec /bin/sleep 0.4\n', { mode: 0o755 });
+    const old = process.env.PATH;
+    process.env.PATH = bin;
+    t.after(() => {
+      process.env.PATH = old;
+    });
+    const result = await runProcess(worktree, ['/bin/true'], '.', 10000, {
+      sandbox: { kind: 'bwrap', executable: monitor },
+      graceMs: 300,
+    });
+    assert.equal(result.status, 'ok', result.output);
+    assert.equal(
+      existsSync(join(bin, 'sleep.marker')),
+      false,
+      'PATH-supplied sleep ran outside the sandbox',
+    );
+  },
+);
