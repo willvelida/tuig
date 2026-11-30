@@ -1,0 +1,1 @@
+{"message":"Edit restored: new lint errors.","diagnostics":[{"tool":"fixture lint","file":"/home/willv/src/tuig-b1/.tuig/temp/stage3/workspaces/fix-minor-units-ehqJmL/.tuig/temp/worktrees/560c9320-67f4-46da-ade3-3f81e54b62c9/ledger_lite/amounts.py","line":1,"col":21,"rule":"F401","severity":"error","message":"`decimal.Decimal` imported but unused"}]}
