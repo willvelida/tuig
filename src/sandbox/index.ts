@@ -96,9 +96,28 @@ function safeToolTree(path: string, home: string): boolean {
     if (sensitive(path, home)) return false;
     const children = readdirSync(path, { withFileTypes: true });
     if (children.length > 4096) return false;
+    let remaining = 4096 - children.length;
     return children.every((child) => {
       if (['home', 'Users', 'Documents and Settings', 'AppData'].includes(child.name)) return false;
       if (sensitive(join(path, child.name), home)) return false;
+      // A sibling can itself be somebody's home without being named "home".
+      // Inspect that immediate child for credential/home markers as well.
+      if (
+        child.isDirectory() ||
+        (child.isSymbolicLink() && statSync(join(path, child.name)).isDirectory())
+      ) {
+        const contents = readdirSync(join(path, child.name), { withFileTypes: true });
+        remaining -= contents.length;
+        if (remaining < 0) return false;
+        if (
+          contents.some(
+            (entry) =>
+              ['home', 'Users', 'Documents and Settings', 'AppData'].includes(entry.name) ||
+              sensitive(join(path, child.name, entry.name), home),
+          )
+        )
+          return false;
+      }
       return !child.isSymbolicLink() || !sensitive(realpathSync(join(path, child.name)), home);
     });
   } catch {

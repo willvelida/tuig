@@ -632,3 +632,51 @@ test(
     );
   },
 );
+
+test(
+  'a tool prefix cannot expose a sibling home with credential-bearing children',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const { root, worktree } = dirs(t);
+    const home = join(root, 'home');
+    const prefix = join(home, 'tools');
+    mkdirSync(join(prefix, 'bin'), { recursive: true });
+    mkdirSync(join(prefix, 'another-user', '.ssh'), { recursive: true });
+    const old = process.env.PATH;
+    process.env.PATH = join(prefix, 'bin');
+    t.after(() => {
+      process.env.PATH = old;
+    });
+    const spec = sandboxSpec({ cwd: worktree, writable: [worktree], realHome: home });
+    assert.equal(spec.readOnly.includes(prefix), false, 'sibling home must stay hidden');
+    assert.ok(
+      spec.readOnly.includes(join(prefix, 'bin')),
+      'the exact safe bin directory remains usable',
+    );
+  },
+);
+
+test(
+  'real sandbox does not expose a fake Windows profile canary referenced through PATH',
+  { skip: skip || process.platform !== 'linux', timeout: 60000 },
+  (t) => {
+    const { root, worktree } = dirs(t);
+    const hidden = join(root, 'hidden');
+    const local = join(hidden, 'Users', 'owner', 'AppData', 'Local');
+    const bin = join(local, 'WindowsApps');
+    mkdirSync(bin, { recursive: true });
+    const canary = join(local, 'profile-canary');
+    writeFileSync(canary, 'WINDOWS_PROFILE_PRIVATE');
+    const old = process.env.PATH;
+    process.env.PATH = bin + ':' + old;
+    t.after(() => {
+      process.env.PATH = old;
+    });
+    const spec = sandboxSpec({ cwd: worktree, writable: [worktree], realHome: hidden });
+    const command = sandboxArgv(sandbox, spec, ['/bin/cat', canary]);
+    const result = spawnSync(command[0], command.slice(1), { encoding: 'utf8', timeout: 10000 });
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.equal(result.stdout.includes('WINDOWS_PROFILE_PRIVATE'), false);
+    assert.equal(readFileSync(canary, 'utf8'), 'WINDOWS_PROFILE_PRIVATE');
+  },
+);

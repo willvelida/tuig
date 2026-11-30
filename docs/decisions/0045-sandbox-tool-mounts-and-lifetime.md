@@ -19,7 +19,9 @@ its immediate parent, never walk upwards looking for an installation. Refuse
 hidden roots, mount/drive roots, the real home and its ancestors, Linux/macOS
 home roots and WSL Windows profile roots, XDG data bases (.local/.config/.cache/
 .var), AppData paths, credential path components and candidates containing an
-immediate credential/home/profile child. Inspect at most 4096 children; missing,
+immediate credential/home/profile child, including a differently named child
+directory that itself contains credential markers. Inspect at most 4096 entries
+across the candidate and its immediate child directories; missing,
 unreadable or unresolved symlinks fail closed. If a parent is unsafe, expose
 only the exact PATH directory when independently safe. Never expose ~/.local
 merely because ~/.local/bin is on PATH. Inspect Node's minimal runtime prefix
@@ -72,8 +74,8 @@ running; that is additional coverage, not a claim that the baseline fails it.
 ## Verification
 
 New owner-PATH unit coverage must reject drive/profile/XDG bases while preserving
-the nvm runtime prefix. A real sandbox canary under a PATH directory's .local-like
-parent must remain unreadable. Credential/home-bearing prefixes and doctor's
+the nvm runtime prefix. Real sandbox canaries under a PATH directory's .local-like
+parent and a fake Windows profile must remain unreadable. Credential/home-bearing prefixes and doctor's
 path-free warning have additive tests. The existing main sandbox assertions are
 unchanged. Record Windows checks, baseline regression failures, six required
 interactive-like WSL suites, mutation/safety checks and two confined self-host
