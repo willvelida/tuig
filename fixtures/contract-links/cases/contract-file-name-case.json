@@ -1,0 +1,18 @@
+{
+  "id": "contract-file-name-case",
+  "description": "A contract file name differs only in letter case; names are case-sensitive on every platform.",
+  "mutations": [
+    {
+      "op": "rename",
+      "file": ".tuig/contract/acceptance.json",
+      "to": ".tuig/contract/Acceptance.json"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "contract_invalid",
+      "file": "acceptance.json"
+    }
+  ]
+}

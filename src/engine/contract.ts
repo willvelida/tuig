@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
 import { parseDocument } from 'yaml';
@@ -334,6 +334,25 @@ const lstatOrUndefined = (path: string) => {
     return undefined;
   }
 };
+/**
+ * The directory entry of parent named `name`: the exact name when present, otherwise an entry
+ * differing only in letter case, otherwise undefined. Comparing real entry names keeps contract
+ * lookups case-sensitive on case-insensitive file systems, so every platform resolves the same
+ * names. Throws when parent cannot be listed.
+ */
+export function entryNamed(parent: string, name: string): string | undefined {
+  return matchEntry(readdirSync(parent), name);
+}
+const matchEntry = (entries: readonly string[], name: string) => {
+  if (entries.includes(name)) return name;
+  const lower = name.toLowerCase();
+  return entries.find((entry) => entry.toLowerCase() === lower);
+};
+const caseMismatch = (name: string) => `must be named exactly ${name} (names are case-sensitive)`;
+const notFound = (error: unknown) => {
+  const code = (error as { code?: unknown })?.code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
+};
 const isInside = (parent: string, child: string) => {
   const rel = relative(parent, child);
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
@@ -362,9 +381,18 @@ export function readContract(
   const segments = CONTRACT_DIR.split('/');
   let dir = realRoot;
   for (const [index, segment] of segments.entries()) {
+    const label = segments.slice(0, index + 1).join('/');
+    let entry: string | undefined;
+    try {
+      entry = entryNamed(dir, segment);
+    } catch (error) {
+      if (notFound(error)) throw codedError('TUIG_E_CONTRACT_MISSING');
+      throw contractError([{ file: label, message: 'could not be resolved' + failureCode(error) }]);
+    }
+    if (entry === undefined) throw codedError('TUIG_E_CONTRACT_MISSING');
+    if (entry !== segment) throw contractError([{ file: label, message: caseMismatch(label) }]);
     dir = join(dir, segment);
     const stat = lstatOrUndefined(dir);
-    const label = segments.slice(0, index + 1).join('/');
     if (stat?.isSymbolicLink()) throw contractError([{ file: label, message: SYMLINK }]);
     if (!stat?.isDirectory()) throw codedError('TUIG_E_CONTRACT_MISSING');
   }
@@ -378,9 +406,23 @@ export function readContract(
   }
   if (!isInside(realRoot, realDir))
     throw contractError([{ file: CONTRACT_DIR, message: 'must be inside the repository root' }]);
+  let entries: string[];
+  try {
+    entries = readdirSync(realDir);
+  } catch (error) {
+    throw contractError([
+      { file: CONTRACT_DIR, message: 'could not be read' + failureCode(error) },
+    ]);
+  }
   const sources: Partial<ContractSources> = {};
   const issues: ContractIssue[] = [];
   for (const [key, name] of Object.entries(CONTRACT_FILES) as [ContractFileKey, string][]) {
+    const entry = matchEntry(entries, name);
+    if (entry === undefined) continue;
+    if (entry !== name) {
+      issues.push({ file: name, message: caseMismatch(name) });
+      continue;
+    }
     const path = join(realDir, name);
     const stat = lstatOrUndefined(path);
     if (!stat) continue;

@@ -181,6 +181,16 @@ const GATE_PROBES = [
     search: "if (code === 'TUIG_E_CONTRACT_MISSING')",
     replace: "if (code === 'TUIG_E_CONTRACT_MISSING') return [];\n    if (false)",
   },
+  {
+    name: 'skip a wrong-case contract directory as absent',
+    search: /if \(entry === undefined\)(\s+)return false;/,
+    replace: 'if (entry !== segment)$1return false;',
+  },
+  {
+    name: 'resolve decisions through a wrong-case directory',
+    search: /if \(entry !== segment\)\s+return \{[^}]*\};\s+dir = join\(dir, segment\);/,
+    replace: 'dir = join(dir, entry);',
+  },
 ];
 
 // Hook probes run the final-validation regression tests against a mutated run.js copy.

@@ -48,7 +48,10 @@ malformed contract file, a non-directory `.tuig/contract`, an unusable `.tuig/ch
 an unusable `--task` all fail the gate. When the contract does not load, the link rules do not
 run. Results are deterministic: findings follow file and item order, labels are
 repository-relative with forward slashes, and nothing depends on the clock, locale or host
-paths. At most 100 findings are listed, each text is limited to 300 characters with control
+paths. Names of `.tuig`, `.tuig/contract`, each contract file, `.tuig/decisions` and decision
+records are matched against the real directory entries, so they are case-sensitive even on
+case-insensitive file systems and a wrong-case name fails the same way on every platform.
+At most 100 findings are listed, each text is limited to 300 characters with control
 characters replaced, and `notice` marks finding text as untrusted data.
 
 With no `.tuig/contract/` path, the gate is `not_applicable`. The verb returns `ok` with a

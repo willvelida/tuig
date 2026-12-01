@@ -227,9 +227,13 @@ test('final validation: a malformed contract fails closed', async (t) => {
     },
   });
   const r = await run(f);
-  assert.equal(r.data.state, 'FAILED_VALIDATION');
-  assert.deepEqual(r.data.contractCheck.byRule, { contract_invalid: 1 });
-  assert.equal(r.data.contractCheck.findings[0].file, 'acceptance.json');
+  const transitions = r.data?.id
+    ? events(f, r.data.id).filter((event) => event.type === 'state_transition')
+    : [];
+  const shown = JSON.stringify({ envelope: r, transitions });
+  assert.equal(r.data?.state, 'FAILED_VALIDATION', shown);
+  assert.deepEqual(r.data.contractCheck.byRule, { contract_invalid: 1 }, shown);
+  assert.equal(r.data.contractCheck.findings[0].file, 'acceptance.json', shown);
 });
 
 test('final validation: deleting the contract in the worktree fails closed', async (t) => {

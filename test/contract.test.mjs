@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -370,4 +371,46 @@ test('loadContract codes a file that disappears between inspection and read', ()
         return true;
       },
     );
+  }));
+
+// Names are compared with real directory entries, so the result does not depend on whether the
+// file system is case-insensitive (Windows, macOS) or case-sensitive (Linux).
+const caseIssues = (root) => {
+  try {
+    loadContract(root);
+  } catch (error) {
+    return { code: error.code, issues: error.issues };
+  }
+  return { code: 'loaded' };
+};
+const caseMessage = (name) => `must be named exactly ${name} (names are case-sensitive)`;
+
+test('loadContract matches .tuig, contract and file names exactly on every platform', () =>
+  withRoots((root) => {
+    const dir = join(root, '.tuig', 'contract');
+    writeContract(dir);
+    assert.equal(caseIssues(root).code, 'loaded');
+    for (const name of Object.values(CONTRACT_FILES)) {
+      const wrong = name[0].toUpperCase() + name.slice(1);
+      renameSync(join(dir, name), join(dir, wrong));
+      assert.deepEqual(
+        caseIssues(root),
+        { code: 'TUIG_E_CONTRACT', issues: [{ file: name, message: caseMessage(name) }] },
+        wrong,
+      );
+      renameSync(join(dir, wrong), join(dir, name));
+    }
+    renameSync(dir, join(root, '.tuig', 'CONTRACT'));
+    assert.deepEqual(caseIssues(root), {
+      code: 'TUIG_E_CONTRACT',
+      issues: [{ file: CONTRACT_DIR, message: caseMessage(CONTRACT_DIR) }],
+    });
+    renameSync(join(root, '.tuig', 'CONTRACT'), dir);
+    renameSync(join(root, '.tuig'), join(root, '.Tuig'));
+    assert.deepEqual(caseIssues(root), {
+      code: 'TUIG_E_CONTRACT',
+      issues: [{ file: '.tuig', message: caseMessage('.tuig') }],
+    });
+    renameSync(join(root, '.Tuig'), join(root, '.tuig'));
+    assert.equal(caseIssues(root).code, 'loaded');
   }));

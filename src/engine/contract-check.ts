@@ -5,6 +5,7 @@ import {
   CONTRACT_DIR,
   CONTRACT_FILES,
   DECISIONS_DIR,
+  entryNamed,
   readContract,
   type Contract,
   type ContractFileKey,
@@ -100,15 +101,25 @@ export function earsStatement(statement: string): boolean {
   return !/(?:^| )IF /.test(preamble) || / THEN$/.test(preamble);
 }
 
-/** A contract is absent only when the path does not exist; any other state is checked. */
+/**
+ * A contract is absent only when no `.tuig/contract` path exists. Names are compared against real
+ * directory entries, so a wrong-case `.tuig` or `contract` counts as present on every platform and
+ * the loader then rejects it; any other unreadable state is checked too.
+ */
 export function contractPresent(root: string): boolean {
-  try {
-    lstatSync(join(root, CONTRACT_DIR));
-    return true;
-  } catch (error) {
-    const code = (error as { code?: unknown })?.code;
-    return !(code === 'ENOENT' || code === 'ENOTDIR');
+  let dir = root;
+  for (const segment of CONTRACT_DIR.split('/')) {
+    let entry: string | undefined;
+    try {
+      entry = entryNamed(dir, segment);
+    } catch (error) {
+      const code = (error as { code?: unknown })?.code;
+      return !(code === 'ENOENT' || code === 'ENOTDIR');
+    }
+    if (entry === undefined) return false;
+    dir = join(dir, entry);
   }
+  return true;
 }
 
 function finish(
@@ -161,8 +172,19 @@ function loadFindings(error: unknown): ContractFinding[] {
 
 /** Exact, case-sensitive names of regular files directly in `.tuig/decisions/`. */
 function decisionRecords(root: string): { names: Set<string>; problem?: string } {
-  const dir = join(root, DECISIONS_DIR);
   try {
+    let dir = root;
+    for (const segment of DECISIONS_DIR.split('/')) {
+      const entry = entryNamed(dir, segment);
+      if (entry === undefined)
+        return { names: new Set(), problem: DECISIONS_DIR + ' does not exist or cannot be read' };
+      if (entry !== segment)
+        return {
+          names: new Set(),
+          problem: 'must be named exactly ' + DECISIONS_DIR + ' (names are case-sensitive)',
+        };
+      dir = join(dir, segment);
+    }
     const stat = lstatSync(dir);
     if (stat.isSymbolicLink() || !stat.isDirectory())
       return { names: new Set(), problem: DECISIONS_DIR + ' must be a real directory' };

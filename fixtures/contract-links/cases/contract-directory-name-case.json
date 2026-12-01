@@ -1,0 +1,18 @@
+{
+  "id": "contract-directory-name-case",
+  "description": ".tuig/contract is named with different letter case; it is checked and fails closed, not skipped.",
+  "mutations": [
+    {
+      "op": "rename",
+      "file": ".tuig/contract",
+      "to": ".tuig/Contract"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "contract_invalid",
+      "file": ".tuig/contract"
+    }
+  ]
+}

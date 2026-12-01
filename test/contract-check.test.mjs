@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Ajv } from 'ajv';
@@ -138,6 +146,39 @@ test('no contract is not applicable; a required contract that is missing fails c
   });
   // A worktree that gains a contract during the run is checked as well.
   assert.equal(finalContractCheck(dir, repo, [], []).result, 'fail');
+});
+
+test('wrong-case .tuig, contract and decisions names fail the same way on every platform', (t) => {
+  const { repo, hiddenChecks } = planted(t);
+  const checks = ['tests', 'lint'];
+  const empty = temp(t);
+  const message = (name) => `must be named exactly ${name} (names are case-sensitive)`;
+  // .tuig itself: present (not skipped as absent) and rejected by name, even in final validation.
+  renameSync(join(repo, '.tuig'), join(repo, '.TUIG'));
+  const tuig = checkContract(repo, { checks, hiddenChecks });
+  assert.equal(tuig.result, 'fail');
+  assert.deepEqual(tuig.findings, [
+    { rule: 'contract_invalid', file: '.tuig', message: message('.tuig') },
+  ]);
+  assert.deepEqual(finalContractCheck(repo, empty, checks, hiddenChecks).byRule, {
+    contract_missing: 1,
+  });
+  assert.deepEqual(finalContractCheck(empty, repo, checks, hiddenChecks).findings, tuig.findings);
+  renameSync(join(repo, '.TUIG'), join(repo, '.tuig'));
+  // A wrong-case contract file is not loaded even where the file system would open it.
+  const dir = join(repo, '.tuig', 'contract');
+  renameSync(join(dir, 'progress.log'), join(dir, 'PROGRESS.LOG'));
+  assert.deepEqual(checkContract(repo, { checks, hiddenChecks }).findings, [
+    { rule: 'contract_invalid', file: 'progress.log', message: message('progress.log') },
+  ]);
+  renameSync(join(dir, 'PROGRESS.LOG'), join(dir, 'progress.log'));
+  // A wrong-case decisions directory resolves no decision record.
+  renameSync(join(repo, '.tuig', 'decisions'), join(repo, '.tuig', 'DECISIONS'));
+  const decisions = checkContract(repo, { checks, hiddenChecks });
+  assert.deepEqual(decisions.byRule, { dangling_decision: 3 });
+  for (const finding of decisions.findings) assert.match(finding.message, /case-sensitive/);
+  renameSync(join(repo, '.tuig', 'DECISIONS'), join(repo, '.tuig', 'decisions'));
+  assert.equal(checkContract(repo, { checks, hiddenChecks }).result, 'pass');
 });
 
 test(

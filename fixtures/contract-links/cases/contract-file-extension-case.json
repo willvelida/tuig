@@ -1,0 +1,18 @@
+{
+  "id": "contract-file-extension-case",
+  "description": "A contract file extension differs only in letter case.",
+  "mutations": [
+    {
+      "op": "rename",
+      "file": ".tuig/contract/requirements.yaml",
+      "to": ".tuig/contract/requirements.YAML"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "contract_invalid",
+      "file": "requirements.yaml"
+    }
+  ]
+}
