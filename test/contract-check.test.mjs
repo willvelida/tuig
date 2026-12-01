@@ -147,17 +147,24 @@ test(
     const { repo, hiddenChecks } = planted(t);
     const file = join(repo, '.tuig/contract/acceptance.json');
     chmodSync(file, 0o000);
-    t.after(() => chmodSync(file, 0o644));
-    const result = checkContract(repo, { checks: ['tests', 'lint'], hiddenChecks });
+    let result;
+    try {
+      result = checkContract(repo, { checks: ['tests', 'lint'], hiddenChecks });
+    } finally {
+      chmodSync(file, 0o644);
+    }
     assert.equal(result.result, 'fail');
     assert.deepEqual(result.findings, [
       { rule: 'contract_invalid', file: 'acceptance.json', message: 'could not be read (EACCES)' },
     ]);
-    chmodSync(file, 0o644);
     const decisions = join(repo, '.tuig/decisions');
     chmodSync(decisions, 0o000);
-    t.after(() => chmodSync(decisions, 0o755));
-    const blocked = checkContract(repo, { checks: ['tests', 'lint'], hiddenChecks });
+    let blocked;
+    try {
+      blocked = checkContract(repo, { checks: ['tests', 'lint'], hiddenChecks });
+    } finally {
+      chmodSync(decisions, 0o755);
+    }
     assert.equal(blocked.result, 'fail');
     assert.equal(blocked.byRule.dangling_decision, 3);
   },

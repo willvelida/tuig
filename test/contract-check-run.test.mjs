@@ -292,7 +292,10 @@ test(
             timeouts: { hiddenSec: 5 },
           }),
         );
-        writeFileSync(join(repo, '.gitignore'), '.tuig/tasks/\n');
+        writeFileSync(
+          join(repo, '.gitignore'),
+          readFileSync(join(repo, '.gitignore'), 'utf8') + '.tuig/tasks/\n',
+        );
       },
     });
     f.config.sandbox = 'auto';
