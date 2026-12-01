@@ -1,0 +1,121 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://tuig.dev/schemas/contract-open-questions.schema.json",
+  "title": "tuig contract open questions (open-questions.yaml), version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "questions"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "question",
+          "status",
+          "source",
+          "as_of",
+          "author"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^OQ-[0-9]{3,}$"
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "answered",
+              "withdrawn"
+            ]
+          },
+          "answer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "related": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^(REQ|AC|ASM|OQ)-[0-9]{3,}$"
+            },
+            "description": "Items this question concerns, for example two conflicting assumptions."
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "pattern": "\\S",
+            "description": "Where the item came from, for example a person, document or agent discovery."
+          },
+          "as_of": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+            "description": "Date (YYYY-MM-DD) the item was last known to be true."
+          },
+          "author": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^(human|agent):\\S(.*\\S)?$",
+            "description": "human:<name> or agent:<name>."
+          },
+          "confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "supersedes": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^OQ-[0-9]{3,}$"
+            }
+          }
+        },
+        "if": {
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "const": "answered"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "answer"
+          ],
+          "properties": {
+            "answer": true
+          }
+        },
+        "else": {
+          "properties": {
+            "answer": false
+          }
+        }
+      }
+    }
+  }
+}

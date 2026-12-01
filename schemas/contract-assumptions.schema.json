@@ -1,0 +1,85 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://tuig.dev/schemas/contract-assumptions.schema.json",
+  "title": "tuig contract assumptions (assumptions.yaml), version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "assumptions"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "statement",
+          "status",
+          "source",
+          "as_of",
+          "author",
+          "confidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^ASM-[0-9]{3,}$"
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "status": {
+            "enum": [
+              "proposed",
+              "accepted",
+              "rejected"
+            ],
+            "description": "Only a human may set accepted. Agent-produced items are always proposed with source and confidence."
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "pattern": "\\S",
+            "description": "Where the item came from, for example a person, document or agent discovery."
+          },
+          "as_of": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+            "description": "Date (YYYY-MM-DD) the item was last known to be true."
+          },
+          "author": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^(human|agent):\\S(.*\\S)?$",
+            "description": "human:<name> or agent:<name>."
+          },
+          "confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "supersedes": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^ASM-[0-9]{3,}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

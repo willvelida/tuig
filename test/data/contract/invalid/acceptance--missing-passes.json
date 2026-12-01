@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "criteria": [
+    {
+      "id": "AC-001",
+      "requirements": ["REQ-001"],
+      "description": "Exporting March 2026 returns three CSV rows.",
+      "checks": ["tests"]
+    }
+  ]
+}

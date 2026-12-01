@@ -1,0 +1,110 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://tuig.dev/schemas/contract-acceptance.schema.json",
+  "title": "tuig contract acceptance criteria (acceptance.json), version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "criteria"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "criteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "requirements",
+          "description",
+          "checks",
+          "passes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^AC-[0-9]{3,}$"
+          },
+          "requirements": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^REQ-[0-9]{3,}$"
+            },
+            "minItems": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S"
+          },
+          "checks": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "\\S"
+            },
+            "description": "Names of visible checks in .tuig/checks.json that verify this criterion."
+          },
+          "passes": {
+            "type": "boolean",
+            "readOnly": true,
+            "default": false,
+            "description": "Harness-only. The harness sets this from check results; agents cannot write it. Agent claims go in agent_claims.",
+            "$comment": "ADR 0048: harness-owned field."
+          },
+          "agent_claims": {
+            "type": "array",
+            "description": "Agent claims about this criterion. Inferential only; never sets passes.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "passes",
+                "note",
+                "as_of",
+                "author",
+                "inferential"
+              ],
+              "properties": {
+                "passes": {
+                  "type": "boolean"
+                },
+                "note": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "pattern": "\\S"
+                },
+                "as_of": {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+                  "description": "Date (YYYY-MM-DD) the item was last known to be true."
+                },
+                "author": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^agent:\\S(.*\\S)?$",
+                  "description": "human:<name> or agent:<name>."
+                },
+                "inferential": {
+                  "const": true
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

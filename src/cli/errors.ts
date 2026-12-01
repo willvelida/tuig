@@ -9,6 +9,14 @@ export const ERRORS = {
     message: 'The binary under test is missing, invalid or cannot be executed.',
     fix: 'Build the changed code with npm run build:binary, then pass its executable path to tuig checks --binary-under-test <path>.',
   },
+  TUIG_E_CONTRACT: {
+    message: 'Contract files under .tuig/contract/ are missing or malformed.',
+    fix: 'Repair each file named in the error so it matches docs/reference/contract.md and schemas/contract-*.schema.json, then retry.',
+  },
+  TUIG_E_CONTRACT_MISSING: {
+    message: 'Repository has no .tuig/contract/ directory.',
+    fix: 'Create .tuig/contract/ with the files listed in docs/reference/contract.md, review them, then retry.',
+  },
   TUIG_E_DIRTY: {
     message: 'Run base has uncommitted changes.',
     fix: 'Review and commit or otherwise preserve your changes before starting a run.',

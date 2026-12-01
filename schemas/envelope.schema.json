@@ -39,6 +39,8 @@
           "enum": [
             "TUIG_E_SELFHOST_UNPINNED",
             "TUIG_E_BINARY_UNDER_TEST",
+            "TUIG_E_CONTRACT",
+            "TUIG_E_CONTRACT_MISSING",
             "TUIG_E_DIRTY",
             "TUIG_E_RESUME",
             "TUIG_E_SANDBOX",
