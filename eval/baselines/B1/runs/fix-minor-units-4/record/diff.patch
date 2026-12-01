@@ -1,0 +1,17 @@
+diff --git a/ledger_lite/amounts.py b/ledger_lite/amounts.py
+index 34413f3..a37b5de 100644
+--- a/ledger_lite/amounts.py
++++ b/ledger_lite/amounts.py
+@@ -1,5 +1,10 @@
+-from ._decimal import MoneyInput, as_decimal
++from ._decimal import MoneyInput
++from .rounding import round_amount
+ 
+ 
+ def to_minor_units(amount: MoneyInput) -> int:
+-    return int(as_decimal(amount)) * 100
++    rounded = round_amount(amount)
++    sign, digits, exponent = rounded.as_tuple()
++    # After quantizing to 0.01 the exponent is -2, so the digits are exact cents.
++    cents = int("".join(map(str, digits)) or "0") * 10 ** (exponent + 2)
++    return -cents if sign else cents

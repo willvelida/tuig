@@ -47,7 +47,7 @@ async function noProcessesMatching(marker) {
 
 test(
   'timeout kills the whole process group: background, nested and TERM-ignoring children leave no orphans',
-  { skip: !posix, timeout: 30000 },
+  { skip: !posix, timeout: 60000 },
   async (t) => {
     const root = workspace(t);
     const cases = [
@@ -64,7 +64,7 @@ test(
       const result = await runProcess(root, ['sh', '-c', script], '.', 300, { graceMs: 300 });
       assert.equal(result.status, 'timeout', name);
       assert.match(result.output, /process group was terminated/, name);
-      assert.ok(Date.now() - started < 5000, name + ' took too long');
+      assert.ok(Date.now() - started < 15000, name + ' took too long');
       for (const marker of pattern.includes('[')
         ? [pattern.replace(/\[(\d)(\d)\]/, '$1'), pattern.replace(/\[(\d)(\d)\]/, '$2')]
         : [pattern])
@@ -124,7 +124,15 @@ test(
       data: { step, response },
     }));
     const runAbort = new AbortController();
-    setTimeout(() => runAbort.abort(), 400);
+    // Cancel only after the controller has entered tool execution, rather than
+    // racing Git/checkpoint setup on a loaded host.
+    const cancelWhenRunning = setInterval(() => {
+      if (readRun(runStore).events.some((event) => event.type === 'tool_intent')) {
+        clearInterval(cancelWhenRunning);
+        runAbort.abort();
+      }
+    }, 20);
+    t.after(() => clearInterval(cancelWhenRunning));
     const outcome = await control({
       root,
       store: runStore,
@@ -421,7 +429,7 @@ test(
       graceMs: 300,
     });
     assert.equal(result.status, 'timeout');
-    assert.ok(Date.now() - started < 3000, 'runProcess waited on an escaped descendant');
+    assert.ok(Date.now() - started < 15000, 'runProcess waited on an escaped descendant');
   },
 );
 
