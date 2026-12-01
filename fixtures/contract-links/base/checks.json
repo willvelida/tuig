@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "checks": [
+    { "name": "tests", "argv": ["npm", "test"], "timeoutSec": 60 },
+    { "name": "lint", "argv": ["npm", "run", "lint"], "timeoutSec": 60 }
+  ]
+}

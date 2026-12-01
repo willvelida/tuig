@@ -1,0 +1,2 @@
+2026-12-01T04:00:00Z human:owner started Drafted the brief and REQ-001.
+2026-12-01T04:05:00Z human:owner decision Recorded .tuig/decisions/0001-csv-dialect.md for the CSV dialect.

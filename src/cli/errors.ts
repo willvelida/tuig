@@ -17,6 +17,10 @@ export const ERRORS = {
     message: 'Repository has no .tuig/contract/ directory.',
     fix: 'Create .tuig/contract/ with the files listed in docs/reference/contract.md, review them, then retry.',
   },
+  TUIG_E_CONTRACT_CHECK: {
+    message: 'Contract traceability check failed.',
+    fix: `Fix each finding in data.findings (data.contractCheck.findings for a run) as described in docs/reference/contract.md, then run ${CLI_NAME} contract check again.`,
+  },
   TUIG_E_DIRTY: {
     message: 'Run base has uncommitted changes.',
     fix: 'Review and commit or otherwise preserve your changes before starting a run.',

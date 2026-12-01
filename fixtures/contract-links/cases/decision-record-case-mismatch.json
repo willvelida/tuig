@@ -1,0 +1,19 @@
+{
+  "id": "decision-record-case-mismatch",
+  "description": "Decision names match exactly, even on case-insensitive file systems.",
+  "mutations": [
+    {
+      "op": "rename",
+      "file": ".tuig/decisions/0002-hidden-oracle-checks.md",
+      "to": ".tuig/decisions/0002-Hidden-Oracle-Checks.md"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_decision",
+      "file": "brief.md",
+      "ref": ".tuig/decisions/0002-hidden-oracle-checks.md"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "id": "contract-directory-is-file",
+  "description": ".tuig/contract exists but is a file.",
+  "mutations": [
+    {
+      "op": "delete",
+      "file": ".tuig/contract"
+    },
+    {
+      "op": "write",
+      "file": ".tuig/contract",
+      "content": "not a directory\n"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "contract_invalid",
+      "file": ".tuig/contract"
+    }
+  ]
+}

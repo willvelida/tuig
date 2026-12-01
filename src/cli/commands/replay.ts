@@ -218,6 +218,7 @@ export async function replayRun(id: string, cwd = process.cwd()): Promise<Envelo
             'test_tamper',
             'oracle_result',
             'secret_gate',
+            'contract_check',
             'policy_denied',
           ].includes(next()?.type ?? '')
         ) {

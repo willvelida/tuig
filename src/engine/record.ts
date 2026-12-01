@@ -25,6 +25,7 @@ export const EVENT_TYPES = [
   'test_tamper',
   'oracle_result',
   'secret_gate',
+  'contract_check',
   'approval_requested',
   'approval_decided',
   'policy_denied',

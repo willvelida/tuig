@@ -1,0 +1,21 @@
+{
+  "id": "question-supersedes-missing",
+  "description": "An open question supersedes an ID that does not exist.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/open-questions.yaml",
+      "search": "supersedes: [OQ-001]",
+      "replace": "supersedes: [OQ-011]"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_supersedes",
+      "file": "open-questions.yaml",
+      "id": "OQ-002",
+      "ref": "OQ-011"
+    }
+  ]
+}

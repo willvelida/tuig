@@ -1,0 +1,24 @@
+{
+  "id": "decision-record-deleted",
+  "description": "A decision record cited twice is deleted.",
+  "mutations": [
+    {
+      "op": "delete",
+      "file": ".tuig/decisions/0001-csv-dialect.md"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_decision",
+      "file": "requirements.yaml",
+      "id": "REQ-001",
+      "ref": ".tuig/decisions/0001-csv-dialect.md"
+    },
+    {
+      "rule": "dangling_decision",
+      "file": "progress.log",
+      "ref": ".tuig/decisions/0001-csv-dialect.md"
+    }
+  ]
+}

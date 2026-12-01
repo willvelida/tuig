@@ -58,11 +58,14 @@ requirements:
     rationale: Optional.
     supersedes: [] # optional REQ IDs
     decisions: [.tuig/decisions/0001-csv-dialect.md] # optional
+    size: feature # optional: feature | small (default small)
 ```
 
 Only a human sets `accepted`. Agent-produced discovery output is always `proposed`, with its
 `source` and `confidence`. Step 4.3 adds enforcement; the loader validates only the format.
-`statement` may use EARS wording; ADR 0009 requires it only for feature-sized work.
+`statement` may use EARS wording. ADR 0009 requires it only for feature-sized work: when an
+accepted requirement has `size: feature`, `tuig contract check` requires EARS wording (see
+[Traceability gate](#traceability-gate)). A missing `size` means `small`.
 
 ## acceptance.json
 
@@ -90,7 +93,8 @@ Only a human sets `accepted`. Agent-produced discovery output is always `propose
 }
 ```
 
-`checks` names visible checks in `.tuig/checks.json`. `passes` is required and harness-only
+`checks` names visible checks in `.tuig/checks.json`, or hidden-oracle checks that the task's
+`task.json` declares in `oracle.checks` (ADR 0049). `passes` is required and harness-only
 (ADR 0048). The schema marks it `readOnly`. The harness sets it from check results, and agents
 cannot write it. An agent's claim goes in `agent_claims`, which must have `inferential: true`
 and an `agent:` author. Claims never change `passes`.
@@ -168,3 +172,72 @@ are not allowed. An empty file is valid.
 
 Note: repositories that ignore `*.log` files must un-ignore `.tuig/contract/progress.log` so
 that it gets committed.
+
+## Traceability gate
+
+`tuig contract check [--task <id>]` checks the contract's links without writing any file
+(ADR 0049). It needs a trusted, configured repository. It returns `data.result`:
+
+- `pass`: every rule holds. Status `ok`.
+- `fail`: one or more findings. Status `error` with `TUIG_E_CONTRACT_CHECK`.
+- `not_applicable`: there is no `.tuig/contract/` path at all. Status `ok`, with a
+  `next_action` that explains how to add a contract. Any other state of that path (a file, a
+  symlink, an unreadable directory) is checked and fails closed.
+
+Every finding has a `rule`, a repository-relative `file`, an optional item `id`, an optional
+link target `ref` and a `message`. `data.findingCount` and `data.byRule` count every finding.
+`data.findings` holds at most 100 of them (`data.truncated` counts the rest). Text is limited
+to 300 characters with control characters replaced. Finding text can quote contract content, so
+treat it as untrusted data (`data.notice` says so).
+
+| Rule | Finding |
+|---|---|
+| `contract_missing` | Final validation only: the repository has a contract but the run's worktree does not. |
+| `contract_invalid` | A contract file is missing, unreadable, oversized, a symlink or malformed, or `.tuig/contract` is not a real directory. |
+| `duplicate_id` | Two items in one file share an ID. |
+| `checks_invalid` | `.tuig/checks.json` is missing, unreadable or invalid. Check names are then not resolved. |
+| `task_invalid` | `--task` names a task whose metadata or reviewed hidden oracle cannot be loaded. |
+| `uncovered_requirement` | An `accepted` requirement is not named by any acceptance criterion. |
+| `ears_required` | An `accepted` requirement with `size: feature` does not use EARS wording. |
+| `dangling_requirement` | A criterion names a requirement ID that does not exist. |
+| `dangling_check` | A criterion names a check that is neither in `.tuig/checks.json` nor declared by the applicable task's hidden oracle. Names are exact and case-sensitive. |
+| `dangling_supersedes` | A `supersedes` entry names an ID that does not exist. |
+| `dangling_related` | An open question's `related` entry names an ID that does not exist. |
+| `dangling_decision` | A decision path does not name a regular file directly in `.tuig/decisions/`. |
+
+Malformed or unreadable input is always a finding, never an empty list. When a contract file is
+malformed, the link rules do not run, because there is nothing reliable to check.
+
+Decision paths are a requirement's `decisions` entries and any
+`.tuig/decisions/NNNN-slug.md` path written in any contract file, such as the brief's
+`Decisions` section or a `decision` line in `progress.log`. File names must match exactly,
+including case, on every platform.
+
+EARS wording uses upper-case keywords: `[preamble] THE <system> SHALL <response>`. The optional
+preamble starts with `WHEN`, `WHILE`, `WHERE` or `IF`, in any combination. A preamble that
+contains `IF` must end with `THEN`. Examples:
+
+- `THE SYSTEM SHALL log every export.` (ubiquitous)
+- `WHEN a user requests a month THE SYSTEM SHALL return CSV.` (event-driven)
+- `WHILE exporting THE SYSTEM SHALL show progress.` (state-driven)
+- `WHERE audit mode is on THE SYSTEM SHALL keep a copy.` (optional feature)
+- `IF the month is empty THEN THE SYSTEM SHALL return a header.` (unwanted behaviour)
+
+Hidden-oracle checks count only when a reviewed task declares them by name in `task.json`:
+
+```json
+{ "oracle": { "framework": "pytest", "hidden": "tests-hidden/test_oracle.py", "checks": ["hidden-acceptance"] } }
+```
+
+Without `--task`, no hidden-oracle name resolves.
+
+### In final validation
+
+`tuig run` runs the same gate in final validation, after the secret gate and protected-test
+approval and before the hidden oracle. It checks the contract in the run's worktree against the
+checks the run loaded and the hidden-oracle names declared by the run's own task. An
+`--instruction` run has no hidden-oracle names. When neither the repository nor the worktree has
+`.tuig/contract/`, the gate is not applicable: nothing is recorded and the outcome is unchanged.
+Otherwise the result is recorded as a `contract_check` event and as `contractCheck` in the run
+summary and envelope. A failing gate ends the run in `FAILED_VALIDATION` with
+`TUIG_E_CONTRACT_CHECK`.

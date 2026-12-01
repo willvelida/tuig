@@ -1,0 +1,21 @@
+{
+  "id": "related-assumption-missing",
+  "description": "An open question relates to an assumption that does not exist.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/open-questions.yaml",
+      "search": "[ASM-001, ASM-002,",
+      "replace": "[ASM-001, ASM-003,"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_related",
+      "file": "open-questions.yaml",
+      "id": "OQ-001",
+      "ref": "ASM-003"
+    }
+  ]
+}

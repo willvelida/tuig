@@ -1,0 +1,21 @@
+{
+  "id": "related-requirement-missing",
+  "description": "An open question relates to a requirement that does not exist.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/open-questions.yaml",
+      "search": "REQ-004, AC-001",
+      "replace": "REQ-044, AC-001"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_related",
+      "file": "open-questions.yaml",
+      "id": "OQ-001",
+      "ref": "REQ-044"
+    }
+  ]
+}

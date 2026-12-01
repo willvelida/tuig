@@ -1,0 +1,15 @@
+{
+  "id": "hidden-check-instruction-run",
+  "description": "An --instruction run declares no hidden-oracle checks.",
+  "mutations": [],
+  "hiddenChecks": [],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_check",
+      "file": "acceptance.json",
+      "id": "AC-001",
+      "ref": "hidden-acceptance"
+    }
+  ]
+}

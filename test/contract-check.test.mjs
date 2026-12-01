@@ -1,0 +1,347 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { Ajv } from 'ajv';
+import {
+  checkContract,
+  earsStatement,
+  FINDING_RULES,
+  finalContractCheck,
+  MAX_FINDINGS,
+} from '../dist/engine/contract-check.js';
+import { loadOracle } from '../dist/engine/oracle.js';
+import { initialize } from '../dist/engine/init.js';
+import { trustRepository } from '../dist/engine/trust.js';
+import {
+  listContractLinkCases,
+  plantCase,
+  runContractLinkCorpus,
+} from '../scripts/contract-link-mutations.mjs';
+
+const envelopeCheck = new Ajv().compile(
+  JSON.parse(readFileSync('schemas/envelope.schema.json', 'utf8')),
+);
+const taskCheck = new Ajv({ strict: true }).compile(
+  JSON.parse(readFileSync('schemas/task.schema.json', 'utf8')),
+);
+const temp = (t, prefix = 'tuig-contract-check-') => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+const baseCase = () => listContractLinkCases().find((item) => item.id === 'control-valid');
+const planted = (t, testCase = baseCase()) => {
+  const repo = join(temp(t), 'repo');
+  return { repo, hiddenChecks: plantCase(repo, testCase) };
+};
+
+test('corpus: 100% of planted broken links are caught and counted', async () => {
+  const corpus = await runContractLinkCorpus();
+  assert.ok(corpus.cases.length >= 40, 'corpus size');
+  assert.ok(corpus.planted >= 40, 'planted links');
+  assert.equal(corpus.caught, corpus.planted);
+  for (const item of corpus.cases)
+    assert.ok(item.ok, item.id + ': ' + JSON.stringify({ ...item, gate: item.gate.findings }));
+  // Every link rule the gate defines is exercised by at least one planted case.
+  const exercised = new Set(corpus.cases.flatMap((item) => Object.keys(item.gate.byRule)));
+  for (const rule of FINDING_RULES.filter(
+    (rule) => rule !== 'contract_missing' && rule !== 'task_invalid',
+  ))
+    assert.ok(exercised.has(rule), rule);
+  for (const item of corpus.cases.filter((c) => c.expectedResult === 'fail'))
+    assert.equal(item.gate.findingCount, item.gate.findings.length, item.id);
+});
+
+test('corpus: results are identical across runs and locations and contain no host paths', async () => {
+  const first = await runContractLinkCorpus();
+  const second = await runContractLinkCorpus();
+  assert.deepEqual(
+    first.cases.map((item) => item.gate),
+    second.cases.map((item) => item.gate),
+  );
+  const text = JSON.stringify(first.cases.map((item) => item.gate));
+  for (const fragment of [tmpdir(), resolve('.'), '\\'])
+    assert.equal(text.includes(fragment), false, fragment);
+});
+
+test('EARS: supported variants pass; other wording fails', () => {
+  for (const statement of [
+    'THE SYSTEM SHALL log every export.',
+    'WHEN a user requests a month THE SYSTEM SHALL return CSV.',
+    'WHILE exporting THE SYSTEM SHALL show progress.',
+    'WHERE audit mode is on THE SYSTEM SHALL keep a copy.',
+    'IF the month is empty THEN THE SYSTEM SHALL return a header.',
+    'WHILE online, WHEN a user requests a month THE SYSTEM SHALL return CSV.',
+    'WHEN a user\n  asks THE exporter SHALL\n  respond.',
+  ])
+    assert.equal(earsStatement(statement), true, statement);
+  for (const statement of [
+    'Users can export CSV.',
+    'When a user asks the system shall respond.',
+    'IF the month is empty THE SYSTEM SHALL return a header.',
+    'WHEN a user asks THE SYSTEM SHALL',
+    'WHEN a user asks SHALL respond.',
+    'BECAUSE reasons THE SYSTEM SHALL respond.',
+    'THE SHALL respond.',
+  ])
+    assert.equal(earsStatement(statement), false, statement);
+  // Linear checks: a long adversarial statement is classified quickly.
+  const long = 'WHEN ' + 'IF THE '.repeat(570);
+  const started = process.hrtime.bigint();
+  assert.equal(earsStatement(long), false);
+  assert.ok(process.hrtime.bigint() - started < 1_000_000_000n);
+});
+
+test('size defaults to small: EARS is not required without size: feature', (t) => {
+  const { repo, hiddenChecks } = planted(t);
+  const file = join(repo, '.tuig/contract/requirements.yaml');
+  const text = readFileSync(file, 'utf8');
+  writeFileSync(file, text.replace('    size: small\n', ''));
+  const result = checkContract(repo, { checks: ['tests', 'lint'], hiddenChecks });
+  assert.equal(result.result, 'pass', JSON.stringify(result.findings));
+  // Proposed or rejected feature-sized items are not yet agreed, so EARS is not enforced.
+  writeFileSync(
+    file,
+    text.replace(
+      'statement: Empty months return an error.\n    status: rejected',
+      'statement: Empty months return an error.\n    status: rejected\n    size: feature',
+    ),
+  );
+  assert.equal(checkContract(repo, { checks: ['tests', 'lint'], hiddenChecks }).result, 'pass');
+});
+
+test('no contract is not applicable; a required contract that is missing fails closed', (t) => {
+  const dir = temp(t);
+  const absent = checkContract(dir, { checks: [] });
+  assert.equal(absent.result, 'not_applicable');
+  assert.deepEqual(absent.findings, []);
+  // Input findings never turn not-applicable into a failure.
+  assert.equal(
+    checkContract(dir, {
+      checks: undefined,
+      inputFindings: [{ rule: 'checks_invalid', file: '.tuig/checks.json', message: 'x' }],
+    }).result,
+    'not_applicable',
+  );
+  const required = checkContract(dir, { checks: [], required: true });
+  assert.equal(required.result, 'fail');
+  assert.deepEqual(required.byRule, { contract_missing: 1 });
+  assert.equal(finalContractCheck(dir, dir, [], []), undefined);
+  const { repo, hiddenChecks } = planted(t);
+  assert.equal(finalContractCheck(repo, repo, ['tests', 'lint'], hiddenChecks).result, 'pass');
+  assert.deepEqual(finalContractCheck(repo, dir, ['tests', 'lint'], hiddenChecks).byRule, {
+    contract_missing: 1,
+  });
+  // A worktree that gains a contract during the run is checked as well.
+  assert.equal(finalContractCheck(dir, repo, [], []).result, 'fail');
+});
+
+test(
+  'unreadable contract and decisions directories fail closed as findings',
+  { skip: process.platform === 'win32' || process.getuid?.() === 0 },
+  (t) => {
+    const { repo, hiddenChecks } = planted(t);
+    const file = join(repo, '.tuig/contract/acceptance.json');
+    chmodSync(file, 0o000);
+    t.after(() => chmodSync(file, 0o644));
+    const result = checkContract(repo, { checks: ['tests', 'lint'], hiddenChecks });
+    assert.equal(result.result, 'fail');
+    assert.deepEqual(result.findings, [
+      { rule: 'contract_invalid', file: 'acceptance.json', message: 'could not be read (EACCES)' },
+    ]);
+    chmodSync(file, 0o644);
+    const decisions = join(repo, '.tuig/decisions');
+    chmodSync(decisions, 0o000);
+    t.after(() => chmodSync(decisions, 0o755));
+    const blocked = checkContract(repo, { checks: ['tests', 'lint'], hiddenChecks });
+    assert.equal(blocked.result, 'fail');
+    assert.equal(blocked.byRule.dangling_decision, 3);
+  },
+);
+
+test('findings are bounded, control characters are neutralised and marked as data', (t) => {
+  const { repo, hiddenChecks } = planted(t);
+  const criteria = Array.from({ length: 150 }, (_, index) => ({
+    id: 'AC-' + String(index + 1).padStart(3, '0'),
+    requirements: ['REQ-001', 'REQ-002'],
+    description: 'Planted.',
+    checks: ['missing\u001b[31m' + 'x'.repeat(240) + index],
+    passes: false,
+  }));
+  writeFileSync(
+    join(repo, '.tuig/contract/acceptance.json'),
+    JSON.stringify({ schema_version: 1, criteria }),
+  );
+  const result = checkContract(repo, { checks: ['tests', 'lint'], hiddenChecks });
+  assert.equal(result.findingCount, 150);
+  assert.equal(result.findings.length, MAX_FINDINGS);
+  assert.equal(result.truncated, 150 - MAX_FINDINGS);
+  assert.deepEqual(result.byRule, { dangling_check: 150 });
+  for (const finding of result.findings) {
+    for (const value of Object.values(finding))
+      assert.equal(/[\u0000-\u001f\u007f]/.test(value), false, JSON.stringify(value));
+    assert.ok(finding.ref.length <= 300);
+  }
+  assert.match(result.notice, /untrusted data/);
+});
+
+test('loadOracle accepts declared oracle.checks names and rejects invalid ones', (t) => {
+  const dir = temp(t);
+  const repo = join(dir, 'repo');
+  mkdirSync(repo);
+  spawnSync('git', ['-c', 'core.hooksPath=/dev/null', 'init', '-q'], { cwd: repo });
+  const taskDir = join(dir, 'task');
+  mkdirSync(join(taskDir, 'tests-hidden'), { recursive: true });
+  const bytes = Buffer.from('def test_oracle(): assert True\n');
+  writeFileSync(join(taskDir, 'tests-hidden', 'test_oracle.py'), bytes);
+  const task = (checks) => ({
+    oracle: {
+      framework: 'pytest',
+      hidden: 'tests-hidden/test_oracle.py',
+      sha256: { hidden: createHash('sha256').update(bytes).digest('hex') },
+      ...(checks === undefined ? {} : { checks }),
+    },
+    timeouts: { hiddenSec: 2 },
+  });
+  assert.deepEqual(loadOracle(repo, taskDir, task()).checks, []);
+  assert.deepEqual(loadOracle(repo, taskDir, task(['hidden', 'other'])).checks, [
+    'hidden',
+    'other',
+  ]);
+  for (const bad of ['hidden', [''], [' '], ['a', 'a'], [1], ['x'.repeat(257)]])
+    assert.throws(() => loadOracle(repo, taskDir, task(bad)), { code: 'TUIG_E_ORACLE_REVIEW' });
+});
+
+test('task schema: oracle.checks is optional and additive', () => {
+  const fixtureTask = JSON.parse(readFileSync('fixtures/tasks/fix-rounding/task.json', 'utf8'));
+  assert.equal(taskCheck(fixtureTask), true, JSON.stringify(taskCheck.errors));
+  const declared = structuredClone(fixtureTask);
+  declared.oracle.checks = ['hidden-acceptance'];
+  assert.equal(taskCheck(declared), true, JSON.stringify(taskCheck.errors));
+  declared.oracle.checks = ['a', 'a'];
+  assert.equal(taskCheck(declared), false);
+});
+
+function cliRepo(t, { contract = true } = {}) {
+  const dir = temp(t, 'tuig-contract-cli-');
+  const repo = join(dir, 'repo');
+  const env = { ...process.env, XDG_CONFIG_HOME: join(dir, 'state'), TUIG_OUTPUT: 'json' };
+  const old = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = env.XDG_CONFIG_HOME;
+  t.after(() => {
+    if (old === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = old;
+  });
+  if (contract) plantCase(repo, baseCase());
+  else mkdirSync(repo);
+  const git = (...args) =>
+    spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: repo, encoding: 'utf8' });
+  git('init', '-q');
+  initialize(repo);
+  if (!contract)
+    writeFileSync(
+      join(repo, '.tuig/checks.json'),
+      JSON.stringify({ schema_version: 1, checks: [{ name: 'tests', argv: ['npm', 'test'] }] }),
+    );
+  git('add', '-A');
+  git('add', '-f', '.tuig');
+  const committed = git(
+    '-c',
+    'user.name=T',
+    '-c',
+    'user.email=t@e.invalid',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '-qm',
+    'fixture',
+  );
+  assert.equal(committed.status, 0, committed.stderr);
+  trustRepository(repo);
+  const cli = (...args) => {
+    const r = spawnSync(process.execPath, [resolve('dist/main.js'), ...args], {
+      cwd: repo,
+      env,
+      encoding: 'utf8',
+    });
+    const value = JSON.parse(r.stdout);
+    assert.ok(envelopeCheck(value), JSON.stringify(envelopeCheck.errors));
+    return { ...value, exitCode: r.status };
+  };
+  return { repo, cli };
+}
+
+test('CLI: contract check reports pass, failure and not-applicable as envelopes', (t) => {
+  const { repo, cli } = cliRepo(t);
+  // Without --task the hidden-oracle name never resolves.
+  const fail = cli('contract', 'check');
+  assert.equal(fail.command, 'contract check');
+  assert.equal(fail.status, 'error');
+  assert.equal(fail.exitCode, 1);
+  assert.equal(fail.error.code, 'TUIG_E_CONTRACT_CHECK');
+  assert.equal(fail.next_action, fail.error.fix);
+  assert.deepEqual(fail.data.byRule, { dangling_check: 1 });
+  assert.equal(fail.data.findings[0].ref, 'hidden-acceptance');
+
+  const before = readFileSync(join(repo, '.tuig/contract/acceptance.json'));
+  const unknownTask = cli('contract', 'check', '--task', 'missing-task');
+  assert.deepEqual(unknownTask.data.byRule, { task_invalid: 1, dangling_check: 1 });
+
+  const taskDir = join(repo, '.tuig/tasks/oracle');
+  mkdirSync(join(taskDir, 'tests-hidden'), { recursive: true });
+  const bytes = Buffer.from('def test_oracle(): assert True\n');
+  writeFileSync(join(taskDir, 'tests-hidden', 'test_oracle.py'), bytes);
+  writeFileSync(
+    join(taskDir, 'task.json'),
+    JSON.stringify({
+      id: 'oracle',
+      oracleReviewed: true,
+      oracle: {
+        framework: 'pytest',
+        hidden: 'tests-hidden/test_oracle.py',
+        sha256: { hidden: createHash('sha256').update(bytes).digest('hex') },
+        checks: ['hidden-acceptance'],
+      },
+      timeouts: { hiddenSec: 2 },
+    }),
+  );
+  const pass = cli('contract', 'check', '--task', 'oracle');
+  assert.equal(pass.status, 'ok', JSON.stringify(pass));
+  assert.equal(pass.exitCode, 0);
+  assert.equal(pass.data.result, 'pass');
+  assert.equal(pass.data.counts.hiddenChecks, 1);
+  // The gate is read-only.
+  assert.deepEqual(readFileSync(join(repo, '.tuig/contract/acceptance.json')), before);
+
+  writeFileSync(join(taskDir, 'task.json'), '{');
+  assert.deepEqual(cli('contract', 'check', '--task', 'oracle').data.byRule, {
+    task_invalid: 1,
+    dangling_check: 1,
+  });
+
+  const usage = cli('contract', 'check', '--task', '../escape');
+  assert.equal(usage.error.code, 'TUIG_E_USAGE');
+  assert.equal(cli('checks', '--task', 'oracle').error.code, 'TUIG_E_USAGE');
+  assert.equal(cli('contract', 'check', 'extra').error.code, 'TUIG_E_USAGE');
+});
+
+test('CLI: no contract is a distinct not-applicable result', (t) => {
+  const { cli } = cliRepo(t, { contract: false });
+  const result = cli('contract', 'check');
+  assert.equal(result.status, 'ok');
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.data.result, 'not_applicable');
+  assert.match(result.next_action, /Not applicable/);
+});
+
+test('CLI: unusable checks configuration fails closed', (t) => {
+  const { repo, cli } = cliRepo(t);
+  writeFileSync(join(repo, '.tuig/checks.json'), '{');
+  const result = cli('contract', 'check');
+  assert.equal(result.status, 'error');
+  assert.deepEqual(result.data.byRule, { checks_invalid: 1 });
+});

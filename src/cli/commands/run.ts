@@ -54,6 +54,7 @@ import {
 } from '../../engine/protected-tests.js';
 import { finalOracle, loadOracle, type Oracle, type TaskVerdict } from '../../engine/oracle.js';
 import { secretGate, SECRET_GATE_FIX, type SecretGateResult } from '../../engine/secret-gate.js';
+import { finalContractCheck, type ContractCheckResult } from '../../engine/contract-check.js';
 import {
   workspaceIdentity,
   verifyWorkspace,
@@ -291,6 +292,8 @@ export async function runCommand(options: {
       : '';
     let taskVerdict: TaskVerdict = { verdict: 'not_evaluated', source: 'hidden_oracle' };
     let protectionError: ReturnType<typeof cliError> | undefined;
+    // Stays undefined when the gate is not applicable, so nothing is recorded (ADR 0049).
+    let contractResult: ContractCheckResult | undefined;
     let secretResult: SecretGateResult = {
       enabled: config.secretGate === 'required',
       status: config.secretGate === 'required' ? 'not_evaluated' : 'disabled',
@@ -378,6 +381,19 @@ export async function runCommand(options: {
             if (!(error instanceof ProtectionError)) throw error;
             protectionError = { code: error.code, message: error.message, fix: error.fix };
             return { passed: false, infrastructure: true, reason: error.message };
+          }
+          if (eligible) {
+            contractResult = finalContractCheck(
+              root,
+              workspace.path,
+              checkConfig.checks.map((check) => check.name),
+              oracle?.checks ?? [],
+            );
+            if (contractResult) {
+              appendEvent(store, 'contract_check', contractResult);
+              if (contractResult.result !== 'pass')
+                return { passed: false, reason: 'Contract traceability check failed' };
+            }
           }
           if (oracle && eligible) {
             verifyWorkspace(workspace, identity);
@@ -479,6 +495,7 @@ export async function runCommand(options: {
       taskVerdict,
       setup,
       secretGate: secretResult,
+      ...(contractResult ? { contractCheck: contractResult } : {}),
       ...(selfHost ? { selfHost } : {}),
       ...(protectionError ? { protectionError } : {}),
       testTamperAttempts: readRun(store)
@@ -493,14 +510,29 @@ export async function runCommand(options: {
       taskVerdict,
       setup,
       secretGate: secretResult,
+      ...(contractResult ? { contractCheck: contractResult } : {}),
       ...(protectionError ? { protectionError } : {}),
     };
+    const contractError =
+      !protectionError && contractResult?.result === 'fail' && result.state === 'FAILED_VALIDATION'
+        ? cliError(
+            'TUIG_E_CONTRACT_CHECK',
+            `Contract traceability check failed with ${contractResult.findingCount} finding(s).`,
+          )
+        : undefined;
     return result.state === 'SUCCEEDED'
       ? envelope('run', data, { status: 'ok' })
       : envelope('run', data, {
           status: 'error',
-          ...(protectionError ? { error: protectionError } : {}),
-          next_action: protectionError?.fix ?? 'Inspect ' + CLI_NAME + ' runs show ' + id,
+          ...(protectionError
+            ? { error: protectionError }
+            : contractError
+              ? { error: contractError }
+              : {}),
+          next_action:
+            protectionError?.fix ??
+            contractError?.fix ??
+            'Inspect ' + CLI_NAME + ' runs show ' + id,
         });
   } catch (error) {
     return commandFailure('run', error);

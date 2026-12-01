@@ -64,6 +64,12 @@ export const REQUIREMENTS_SCHEMA = file(
         },
         description: 'MADR records under .tuig/decisions/ that this requirement relies on.',
       },
+      size: {
+        enum: ['feature', 'small'],
+        default: 'small',
+        description:
+          'Work size. Absent means small. Accepted feature-sized requirements must use EARS wording (ADR 0009, ADR 0049).',
+      },
     },
   },
 );

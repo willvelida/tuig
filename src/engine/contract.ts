@@ -50,6 +50,8 @@ export type Requirement = Provenance & {
   confidence: 'high' | 'medium' | 'low';
   rationale?: string;
   decisions?: string[];
+  /** ADR 0049: absent means small. EARS wording is required only for accepted feature-sized items. */
+  size?: 'feature' | 'small';
 };
 export type AgentClaim = {
   passes: boolean;
@@ -96,7 +98,8 @@ export type Contract = {
   openQuestions: OpenQuestion[];
   progress: ProgressEntry[];
 };
-export type ContractIssue = { file: string; message: string };
+/** duplicateId is set when the issue is a repeated item ID, so the traceability gate can classify it. */
+export type ContractIssue = { file: string; message: string; duplicateId?: string };
 
 class ContractInvalid extends Error {
   constructor(readonly issues: ContractIssue[]) {
@@ -181,7 +184,11 @@ function checkSchema<T>(
   items.forEach((item, index) => {
     const itemId = (item as { id: string }).id;
     if (seen.has(itemId))
-      issues.push({ file, message: `/${list}/${index}/id duplicates ${itemId}` });
+      issues.push({
+        file,
+        message: `/${list}/${index}/id duplicates ${itemId}`,
+        duplicateId: itemId,
+      });
     seen.add(itemId);
   });
   if (issues.length) throw new ContractInvalid(issues);
@@ -338,6 +345,14 @@ const isInside = (parent: string, child: string) => {
  * `readFile` is an internal seam for tests; callers should omit it.
  */
 export function loadContract(root: string, readFile: ContractFileReader = readUtf8): Contract {
+  return readContract(root, readFile).contract;
+}
+
+/** As loadContract, also returning the raw file text it validated (for reference scanning). */
+export function readContract(
+  root: string,
+  readFile: ContractFileReader = readUtf8,
+): { contract: Contract; sources: ContractSources } {
   let realRoot: string;
   try {
     realRoot = realpathSync(root);
@@ -382,7 +397,8 @@ export function loadContract(root: string, readFile: ContractFileReader = readUt
     }
   }
   try {
-    return parseContract(sources as ContractSources);
+    const contract = parseContract(sources as ContractSources);
+    return { contract, sources: sources as ContractSources };
   } catch (error) {
     const known = (error as { issues?: ContractIssue[] }).issues;
     if (!issues.length || !known) throw error;

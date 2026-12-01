@@ -1,0 +1,19 @@
+{
+  "id": "malformed-requirements-yaml",
+  "description": "requirements.yaml is not valid YAML.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": "  - id: REQ-001\n",
+      "replace": "  - id: REQ-001\n   broken: [\n"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "contract_invalid",
+      "file": "requirements.yaml"
+    }
+  ]
+}

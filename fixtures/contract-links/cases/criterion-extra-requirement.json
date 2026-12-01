@@ -1,0 +1,21 @@
+{
+  "id": "criterion-extra-requirement",
+  "description": "A criterion also names a requirement that does not exist.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/acceptance.json",
+      "search": "\"requirements\": [\"REQ-001\"]",
+      "replace": "\"requirements\": [\"REQ-001\", \"REQ-099\"]"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_requirement",
+      "file": "acceptance.json",
+      "id": "AC-001",
+      "ref": "REQ-099"
+    }
+  ]
+}

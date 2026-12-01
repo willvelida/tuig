@@ -1,0 +1,21 @@
+{
+  "id": "requirement-decision-missing",
+  "description": "A requirement names a decision record that does not exist.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": ".tuig/decisions/0001-csv-dialect.md",
+      "replace": ".tuig/decisions/0009-csv-dialect.md"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_decision",
+      "file": "requirements.yaml",
+      "id": "REQ-001",
+      "ref": ".tuig/decisions/0009-csv-dialect.md"
+    }
+  ]
+}

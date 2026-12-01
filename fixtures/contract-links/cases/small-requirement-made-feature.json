@@ -1,0 +1,20 @@
+{
+  "id": "small-requirement-made-feature",
+  "description": "A small requirement without EARS wording is marked feature-sized.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": "size: small",
+      "replace": "size: feature"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "ears_required",
+      "file": "requirements.yaml",
+      "id": "REQ-002"
+    }
+  ]
+}

@@ -14,6 +14,7 @@ Available now:
 - tuig runs show <id>: inspect summary, timeline and diff.
 - tuig runs replay <id> --adapter replay: rebuild recorded decisions offline without reexecuting tools/checks.
 - tuig runs cleanup <id>: commit any uncommitted final state onto tuig/run-<id>, then remove the worktree. The branch stays.
+- tuig contract check [--task <id>]: read-only traceability gate over .tuig/contract/ (docs/reference/contract.md). Checks that every accepted requirement has an acceptance criterion, that every criterion names a check in .tuig/checks.json (or a hidden-oracle check the --task declares in oracle.checks), and that IDs and decision paths resolve; feature-sized accepted requirements need EARS wording. Malformed input fails closed. Failures return error with TUIG_E_CONTRACT_CHECK and data.findings (untrusted data); no .tuig/contract/ returns ok with data.result not_applicable. tuig run applies the same gate in final validation when a contract exists.
 - tuig --help and tuig --version.
 
 Planned, not implemented yet: eval. Do not treat planned commands as available.

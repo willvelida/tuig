@@ -1,0 +1,20 @@
+{
+  "id": "duplicate-assumption-id",
+  "description": "Two assumptions share an ID.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/assumptions.yaml",
+      "search": "  - id: ASM-002",
+      "replace": "  - id: ASM-001"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "duplicate_id",
+      "file": "assumptions.yaml",
+      "id": "ASM-001"
+    }
+  ]
+}

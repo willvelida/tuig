@@ -99,6 +99,14 @@
               "pattern": "^\\.tuig/decisions/[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*\\.md$"
             },
             "description": "MADR records under .tuig/decisions/ that this requirement relies on."
+          },
+          "size": {
+            "enum": [
+              "feature",
+              "small"
+            ],
+            "default": "small",
+            "description": "Work size. Absent means small. Accepted feature-sized requirements must use EARS wording (ADR 0009, ADR 0049)."
           }
         }
       }

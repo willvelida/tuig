@@ -52,6 +52,17 @@
           "type": "string",
           "minLength": 1
         },
+        "checks": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "\\S"
+          },
+          "description": "Optional names of the checks this task's hidden oracle provides. Contract acceptance criteria may name them (ADR 0049)."
+        },
         "sha256": {
           "type": "object",
           "additionalProperties": false,

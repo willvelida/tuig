@@ -1,0 +1,12 @@
+{
+  "id": "control-no-contract",
+  "description": "Without .tuig/contract/ the gate is not applicable.",
+  "mutations": [
+    {
+      "op": "delete",
+      "file": ".tuig/contract"
+    }
+  ],
+  "result": "not_applicable",
+  "expect": []
+}

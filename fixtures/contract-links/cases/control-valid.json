@@ -1,0 +1,7 @@
+{
+  "id": "control-valid",
+  "description": "The unmodified base contract passes.",
+  "mutations": [],
+  "result": "pass",
+  "expect": []
+}

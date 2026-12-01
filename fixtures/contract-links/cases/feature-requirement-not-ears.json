@@ -1,0 +1,20 @@
+{
+  "id": "feature-requirement-not-ears",
+  "description": "An accepted feature-sized requirement loses its EARS wording.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": "WHEN a user requests a month THE SYSTEM SHALL return that month's invoices as CSV.",
+      "replace": "Users can export a month of invoices as CSV."
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "ears_required",
+      "file": "requirements.yaml",
+      "id": "REQ-001"
+    }
+  ]
+}

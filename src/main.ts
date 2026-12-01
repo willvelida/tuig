@@ -37,6 +37,7 @@ if (process.exitCode === undefined) {
         instruction: { type: 'string' },
         resume: { type: 'string' },
         adapter: { type: 'string' },
+        task: { type: 'string' },
       },
     });
     const [verb, operation, topic] = positionals;
@@ -59,6 +60,8 @@ if (process.exitCode === undefined) {
       throw new Error('--resume is only valid with run, without a task or --instruction.');
     if (values.adapter !== undefined && !(verb === 'runs' && operation === 'replay'))
       throw new Error('--adapter is only valid with runs replay.');
+    if (values.task !== undefined && !(verb === 'contract' && operation === 'check'))
+      throw new Error('--task is only valid with contract check.');
     if (values['write-agents-md'] && verb !== 'init')
       throw new Error('--write-agents-md is only valid with init.');
     if (values.version || values.help || positionals.length === 0) {
@@ -71,7 +74,7 @@ if (process.exitCode === undefined) {
             {
               usage:
                 CLI_NAME +
-                ' [--help | --version | agents-start-here | docs get <topic> | doctor | checks [--json] [--binary-under-test <path>] | init [--write-agents-md] | trust | template diff | run <task-id> | run --instruction <text> | run --resume <id> | runs show <id> | runs replay <id> --adapter replay | runs cleanup <id>]',
+                ' [--help | --version | agents-start-here | docs get <topic> | doctor | checks [--json] [--binary-under-test <path>] | init [--write-agents-md] | trust | template diff | run <task-id> | run --instruction <text> | run --resume <id> | runs show <id> | runs replay <id> --adapter replay | runs cleanup <id> | contract check [--task <id>]]',
             },
             { status: 'ok' },
           );
@@ -182,6 +185,9 @@ if (process.exitCode === undefined) {
     ) {
       const { replayRun } = await import('./cli/commands/replay.js');
       result = await replayRun(topic);
+    } else if (verb === 'contract' && operation === 'check' && positionals.length === 2) {
+      const { contractCheckCommand } = await import('./cli/commands/contract.js');
+      result = contractCheckCommand(process.cwd(), values.task);
     } else if (verb === 'checks' && positionals.length === 1) {
       const { checksCommand } = await import('./cli/commands/checks.js');
       result = await checksCommand(process.cwd(), values['binary-under-test']);

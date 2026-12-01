@@ -1,0 +1,18 @@
+{
+  "id": "checks-config-malformed",
+  "description": ".tuig/checks.json is not valid JSON.",
+  "mutations": [
+    {
+      "op": "write",
+      "file": ".tuig/checks.json",
+      "content": "{\n"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "checks_invalid",
+      "file": ".tuig/checks.json"
+    }
+  ]
+}

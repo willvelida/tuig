@@ -1,0 +1,21 @@
+{
+  "id": "unknown-visible-check",
+  "description": "A criterion names a check that does not exist.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/acceptance.json",
+      "search": "\"checks\": [\"lint\"]",
+      "replace": "\"checks\": [\"lint-strict\"]"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_check",
+      "file": "acceptance.json",
+      "id": "AC-002",
+      "ref": "lint-strict"
+    }
+  ]
+}

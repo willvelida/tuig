@@ -1,0 +1,21 @@
+{
+  "id": "assumption-supersedes-missing",
+  "description": "An assumption supersedes an ID that does not exist.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/assumptions.yaml",
+      "search": "supersedes: [ASM-001]",
+      "replace": "supersedes: [ASM-010]"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_supersedes",
+      "file": "assumptions.yaml",
+      "id": "ASM-002",
+      "ref": "ASM-010"
+    }
+  ]
+}
