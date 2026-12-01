@@ -29,6 +29,7 @@ import {
   type Receipt,
   type ReceiptDecision,
   type ReceiptKind,
+  type ReceiptLockOptions,
   type ReceiptStore,
   type ReceiptVia,
   type RepositoryIdentity,
@@ -55,7 +56,10 @@ export type PreparedHumanVerb = {
   edit?: { key: EditKey; text: string };
   /** The validated contract sources the human is shown; commit refuses if they changed. */
   sources: ContractSources;
-  /** Exact content for the human: strings are JSON-escaped, never summarised. */
+  /**
+   * Exact content for the human, never summarised: strings are JSON literals and every hidden
+   * or control code point in any line is a visible escape, with a warning line counting them.
+   */
   display: string;
   prompt: string;
 };
@@ -67,15 +71,42 @@ export type HumanVerbResult = {
 
 const MAX_ANSWER = 4000;
 
-/** JSON string literal with every control, C1 and bidirectional formatting character escaped. */
+/**
+ * Every code point that is not plainly visible (ADR 0051): controls (Cc), format characters
+ * (Cf, including bidirectional controls and tag characters), private use (Co), unassigned (Cn),
+ * lone surrogates (Cs), line and paragraph separators, and every default-ignorable code point
+ * (soft hyphen, word joiner, invisible operators, variation selectors and so on).
+ */
+const HIDDEN = /[\p{C}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/gu;
+
+/** Shows each hidden code point as a visible `\uXXXX` (BMP) or `\u{XXXXX}` (astral) escape. */
+export function escapeText(text: string): string {
+  return text.replace(HIDDEN, (char) => {
+    const code = char.codePointAt(0)!;
+    const hex = code.toString(16);
+    return code > 0xffff ? '\\u{' + hex + '}' : '\\u' + hex.padStart(4, '0');
+  });
+}
+
+/**
+ * How many hidden code points the strings (and object keys) in value contain, for the warning.
+ * Tab and line feed are escaped too but not counted: multi-line text is common and visible.
+ */
+export function hiddenCount(value: unknown): number {
+  if (typeof value === 'string') return value.replace(/[\t\n]/g, '').match(HIDDEN)?.length ?? 0;
+  if (Array.isArray(value)) return value.reduce((sum: number, item) => sum + hiddenCount(item), 0);
+  if (value !== null && typeof value === 'object')
+    return Object.entries(value).reduce(
+      (sum, [key, item]) => sum + hiddenCount(key) + hiddenCount(item),
+      0,
+    );
+  return 0;
+}
+
+/** JSON string literal with every hidden code point escaped as well (see HIDDEN). */
 export function literal(value: unknown): string {
   return escapeText(JSON.stringify(value) ?? 'undefined');
 }
-const escapeText = (text: string) =>
-  text.replace(
-    /[\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g,
-    (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'),
-  );
 
 /** Same safe YAML 1.2 options as the loader (ADR 0046). */
 function yamlDocument(source: string) {
@@ -126,17 +157,26 @@ function display(
   bound: string[],
   context: string[],
   sha256: string,
+  shown: unknown,
 ): string {
+  const hidden = hiddenCount([identity, shown]);
   return [
-    'Repository: ' + escapeText(identity.path),
-    'Root commits: ' + identity.rootCommits.join(', '),
+    'Repository: ' + literal(identity.path),
+    'Root commits: ' + identity.rootCommits.map(literal).join(', '),
     'Action: ' + action,
+    ...(hidden
+      ? [
+          `WARNING: this display contains ${hidden} hidden or control character${hidden === 1 ? '' : 's'}, shown as \\u escapes. The receipt binds the original characters. Answer y only if you expect them.`,
+        ]
+      : []),
     'Exact content the receipt binds (strings are JSON-escaped, not summarised):',
     ...bound,
     ...(context.length ? ['Context, not bound by the receipt:', ...context] : []),
     'Content sha256: ' + sha256,
     'The receipt is written to user-level state outside the repository.',
-  ].join('\n');
+  ]
+    .map(escapeText)
+    .join('\n');
 }
 
 function findIndex(items: readonly { id: string }[], id: string, pattern: RegExp): number {
@@ -173,6 +213,14 @@ export function prepareHumanVerb(root: string, request: HumanRequest): PreparedH
               expected,
             ),
           };
+    const bound = requirementContent(requirement);
+    const context = {
+      status: requirement.status,
+      source: requirement.source,
+      as_of: requirement.as_of,
+      author: requirement.author,
+      confidence: requirement.confidence,
+    };
     return {
       ...base,
       kind: 'requirement',
@@ -183,17 +231,14 @@ export function prepareHumanVerb(root: string, request: HumanRequest): PreparedH
       display: display(
         identity,
         `${request.verb} requirement ${requirement.id}: sets status ${decision} in ${CONTRACT_DIR}/${CONTRACT_FILES.requirements} (now ${requirement.status})`,
-        fieldLines(requirementContent(requirement)),
-        fieldLines({
-          status: requirement.status,
-          source: requirement.source,
-          as_of: requirement.as_of,
-          author: requirement.author,
-          confidence: requirement.confidence,
-        }),
+        fieldLines(bound),
+        fieldLines(context),
         sha256,
+        [bound, context],
       ),
-      prompt: `${request.verb === 'accept' ? 'Accept' : 'Reject'} ${requirement.id} as shown? [y/N] `,
+      prompt: escapeText(
+        `${request.verb === 'accept' ? 'Accept' : 'Reject'} ${requirement.id} as shown? [y/N] `,
+      ),
     };
   }
   if (request.verb === 'answer') {
@@ -222,6 +267,13 @@ export function prepareHumanVerb(root: string, request: HumanRequest): PreparedH
               expected,
             ),
           };
+    const bound = questionContent(answered);
+    const context = {
+      status: question.status,
+      source: question.source,
+      as_of: question.as_of,
+      author: question.author,
+    };
     return {
       ...base,
       kind: 'question',
@@ -232,22 +284,19 @@ export function prepareHumanVerb(root: string, request: HumanRequest): PreparedH
       display: display(
         identity,
         `answer question ${question.id}: sets status answered and the answer below in ${CONTRACT_DIR}/${CONTRACT_FILES.openQuestions} (now ${question.status})`,
-        fieldLines(questionContent(answered)),
-        fieldLines({
-          status: question.status,
-          source: question.source,
-          as_of: question.as_of,
-          author: question.author,
-        }),
+        fieldLines(bound),
+        fieldLines(context),
         sha256,
+        [bound, context],
       ),
-      prompt: `Record this answer to ${question.id}? [y/N] `,
+      prompt: escapeText(`Record this answer to ${question.id}? [y/N] `),
     };
   }
   if (request.verb !== 'approve' || !Object.hasOwn(GATES, request.gate))
     throw codedError('TUIG_E_USAGE', 'Gate must be G1, G2, G3 or G4.');
   const gate = request.gate as GateId;
   const sha256 = gateHash(gate, contract);
+  const state = { gate, contract: contractState(contract) };
   return {
     ...base,
     kind: 'gate',
@@ -257,13 +306,14 @@ export function prepareHumanVerb(root: string, request: HumanRequest): PreparedH
     display: display(
       identity,
       `approve gate ${gate} (${GATES[gate]}) for the contract state below; any later contract change makes the approval stale`,
-      escapeText(JSON.stringify({ gate, contract: contractState(contract) }, null, 2))
+      JSON.stringify(state, null, 2)
         .split('\n')
         .map((line) => '  ' + line),
       [],
       sha256,
+      state,
     ),
-    prompt: `Approve ${gate} (${GATES[gate]}) for this contract state? [y/N] `,
+    prompt: escapeText(`Approve ${gate} (${GATES[gate]}) for this contract state? [y/N] `),
   };
 }
 
@@ -279,7 +329,13 @@ function replaceFile(path: string, text: string): void {
  */
 export function commitHumanVerb(
   prepared: PreparedHumanVerb,
-  options: { via: ReceiptVia; author: string; file: string; at?: string },
+  options: {
+    via: ReceiptVia;
+    author: string;
+    file: string;
+    at?: string;
+    lock?: ReceiptLockOptions;
+  },
 ): HumanVerbResult {
   const changed = () => codedError('TUIG_E_CONTRACT_CHANGED');
   if (!sameRepository(repositoryIdentity(prepared.root), prepared.identity)) throw changed();
@@ -303,7 +359,9 @@ export function commitHumanVerb(
     },
     options.at,
   );
-  appendReceipts([receipt], options.file);
+  // Locked, then verified by re-reading: a receipt that is not stored stops the verb here,
+  // before the contract is edited (ADR 0051).
+  appendReceipts([receipt], options.file, options.lock);
   const dir = join(prepared.root, ...CONTRACT_DIR.split('/'));
   let changedFile: string | null = null;
   if (prepared.edit) {

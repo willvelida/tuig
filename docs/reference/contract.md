@@ -271,10 +271,14 @@ approved, G4 result review) as `approved`, `stale` (the contract changed after t
 Each verb needs a trusted repository and a valid contract, and needs a person:
 
 - At a terminal (stdin and stderr are terminals), the verb shows the repository path and root
-  commits, the action, and the exact content the receipt binds as JSON string literals (control
-  and bidirectional characters escaped), then asks for `y`. Any other answer writes nothing
-  (`TUIG_E_HUMAN_DECLINED`). If the contract changes before you confirm, nothing is written
-  (`TUIG_E_CONTRACT_CHANGED`).
+  commits, the action, and the exact content the receipt binds as JSON string literals, then
+  asks for `y`. Every code point that is not plainly visible (controls, format, bidirectional,
+  zero-width and tag characters, soft hyphens, variation selectors, other default-ignorable,
+  private-use and unassigned code points, and line and paragraph separators) is shown as a
+  visible `\uXXXX` or `\u{XXXXX}` escape, in the path and every other line too. A `WARNING` line
+  counts them when there are any besides tabs and line feeds. The receipt binds the original
+  characters. Any other answer writes nothing (`TUIG_E_HUMAN_DECLINED`). If the contract
+  changes before you confirm, nothing is written (`TUIG_E_CONTRACT_CHANGED`).
 - In automation, set `TUIG_HUMAN_CI=1` (exactly `1`) after reviewing the contract. The receipt
   records `via: "TUIG_HUMAN_CI"` instead of `via: "interactive"`. `TUIG_TRUST_CI` does not count.
 
@@ -295,7 +299,14 @@ Provenance fields are kept as written. The deciding human is the receipt's `auth
 event's actor (`human:<local account name>`). No verb sets `passes`.
 
 Receipts are stored in `$XDG_CONFIG_HOME/tuig/receipts.json` (default
-`~/.config/tuig/receipts.json`) with mode 0600, next to `trusted.json`:
+`~/.config/tuig/receipts.json`) with mode 0600, next to `trusted.json`. Each write holds the
+exclusive lock file `receipts.json.lock` beside it, re-reads the store afterwards and fails
+closed before the contract changes if the new receipt is missing (`TUIG_E_RECEIPT_UNVERIFIED`).
+A lock held by another process for more than 10 seconds gives `TUIG_E_RECEIPT_LOCKED`. A lock
+at least 30 seconds old whose owner is gone (no owner recorded, or a pid on this host that no
+longer exists) is removed automatically. A lock from another host or a live process never is;
+delete it yourself once you have checked that its owner has exited. A symlinked lock file is
+refused (`TUIG_E_RECEIPT`). See ADR 0051 for the full policy. The store's format:
 
 ```json
 {

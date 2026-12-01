@@ -39,7 +39,16 @@ export const ERRORS = {
   },
   TUIG_E_RECEIPT: {
     message: 'User receipt state is unreadable, invalid or cannot be written.',
-    fix: `Inspect XDG_CONFIG_HOME/tuig/receipts.json (default ~/.config/tuig/receipts.json); it must be a regular file in the format in docs/reference/contract.md. Then retry.`,
+    fix: `Inspect XDG_CONFIG_HOME/tuig/receipts.json (default ~/.config/tuig/receipts.json); it must be a regular file in the format in docs/reference/contract.md, and receipts.json.lock beside it, if present, must be a regular file. Then retry.`,
+  },
+  TUIG_E_RECEIPT_LOCKED: {
+    message: 'User receipt state is locked by another process; nothing was written.',
+    fix: `Wait for the other ${CLI_NAME} command to finish, then retry. If none is running, check that the process named in the message has exited, delete the lock file it names (and receipts.json.lock.break, if present), then retry.`,
+  },
+  TUIG_E_RECEIPT_UNVERIFIED: {
+    message:
+      'The receipt was written but is missing from user receipt state when re-read; the contract was not changed.',
+    fix: `Make sure nothing else writes XDG_CONFIG_HOME/tuig/receipts.json (default ~/.config/tuig/receipts.json), then run the command again. ${CLI_NAME} gate status and ${CLI_NAME} contract check show what is recorded.`,
   },
   TUIG_E_DIRTY: {
     message: 'Run base has uncommitted changes.',

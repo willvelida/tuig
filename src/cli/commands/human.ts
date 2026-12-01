@@ -2,6 +2,7 @@ import { createInterface } from 'node:readline/promises';
 import { readContract } from '../../engine/contract.js';
 import {
   commitHumanVerb,
+  escapeText,
   gateStatus,
   prepareHumanVerb,
   type HumanRequest,
@@ -113,7 +114,9 @@ export async function humanVerbCommand(
     const author = options.author ?? humanAuthor();
     const prepared = prepareHumanVerb(root, request);
     if (via === 'interactive' && terminal) {
-      terminal.write(prepared.display + '\nRecorded as ' + author + ' (interactive).\n');
+      terminal.write(
+        prepared.display + '\n' + escapeText('Recorded as ' + author + ' (interactive).') + '\n',
+      );
       const answer = await terminal.question(prepared.prompt);
       if (answer.trim().toLowerCase() !== 'y') throw codedError('TUIG_E_HUMAN_DECLINED');
     }

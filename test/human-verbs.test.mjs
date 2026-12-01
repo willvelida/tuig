@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -12,10 +13,12 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Ajv } from 'ajv';
 import { initialize } from '../dist/engine/init.js';
 import { trustRepository } from '../dist/engine/trust.js';
@@ -23,13 +26,23 @@ import { loadContract } from '../dist/engine/contract.js';
 import { repositoryIdentity } from '../dist/engine/repository-state.js';
 import {
   answerHash,
+  appendReceipts,
   canonicalJson,
   loadReceiptStore,
+  newReceipt,
   readReceipts,
   receiptFile,
+  receiptLockFile,
   requirementHash,
 } from '../dist/engine/receipts.js';
-import { gateApproved, literal } from '../dist/engine/human-verbs.js';
+import {
+  commitHumanVerb,
+  escapeText,
+  gateApproved,
+  literal,
+  prepareHumanVerb,
+} from '../dist/engine/human-verbs.js';
+import { ERRORS } from '../dist/cli/errors.js';
 import { gateStatusCommand, humanOptIn, humanVerbCommand } from '../dist/cli/commands/human.js';
 import { contractCheckCommand } from '../dist/cli/commands/contract.js';
 import { HUMAN_OPT_IN_ENV, withoutHumanOptIns } from '../dist/engine/human-env.js';
@@ -420,8 +433,12 @@ test('interactive: shows the repository identity and exact item, and writes only
     assert.equal(r.error.code, 'TUIG_E_HUMAN_DECLINED');
     assert.equal(r.next_action, r.error.fix);
     const shown = terminal.shown.join('');
-    assert.ok(shown.includes('Repository: ' + identity.path));
-    assert.ok(shown.includes('Root commits: ' + identity.rootCommits.join(', ')));
+    assert.ok(shown.includes('Repository: ' + JSON.stringify(identity.path)));
+    assert.ok(
+      shown.includes(
+        'Root commits: ' + identity.rootCommits.map((c) => JSON.stringify(c)).join(', '),
+      ),
+    );
     assert.ok(shown.includes('  id: "REQ-002"'));
     assert.ok(shown.includes('  title: "Escaped"'));
     // Exact text, with the terminal escape sequence shown inert instead of interpreted.
@@ -475,6 +492,356 @@ test('interactive: a contract change while waiting for confirmation writes nothi
   assert.equal(existsSync(join(h.state, 'tuig', 'receipts.json')), false);
   assert.match(h.read('requirements.yaml'), /status: proposed # agent discovery/);
   assert.equal(h.read('progress.log'), '');
+});
+
+const HIDDEN_CHARS = /[\p{C}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/u;
+const escapeOf = (char) => {
+  const code = char.codePointAt(0);
+  return code > 0xffff ? `\\u{${code.toString(16)}}` : '\\u' + code.toString(16).padStart(4, '0');
+};
+
+test('interactive: every hidden or control code point is a visible escape, with a warning', async (t) => {
+  const h = humanRepo(t);
+  const hidden = [
+    // Word joiner and invisible operators.
+    '\u2060',
+    '\u2061',
+    '\u2062',
+    '\u2063',
+    '\u2064',
+    // Soft hyphen.
+    '\u00ad',
+    // Variation selectors, BMP and supplementary.
+    '\ufe00',
+    '\ufe0f',
+    '\u{e0100}',
+    '\u{e01ef}',
+    // Tag characters.
+    '\u{e0000}',
+    '\u{e0001}',
+    '\u{e0041}',
+    '\u{e007f}',
+    // Other default-ignorables, format, private use, unassigned, separators, C1 and bidi.
+    '\u034f',
+    '\u115f',
+    '\u3164',
+    '\u200b',
+    '\ufeff',
+    '\ue000',
+    '\u0378',
+    '\u2028',
+    '\u2029',
+    '\u0085',
+    '\u202e',
+    '\u2066',
+  ];
+  const yamlEscape = (char) => {
+    const code = char.codePointAt(0);
+    return code > 0xffff
+      ? '\\U' + code.toString(16).padStart(8, '0')
+      : '\\u' + code.toString(16).padStart(4, '0');
+  };
+  h.edit(
+    'requirements.yaml',
+    '"Hidden \\e[2J text"',
+    `"Visible${hidden.map(yamlEscape).join('')} text"`,
+  );
+  const requirement = loadContract(h.repo).requirements[1];
+  assert.equal(requirement.statement, 'Visible' + hidden.join('') + ' text');
+  const look = fakeTerminal('n');
+  await humanVerbCommand(
+    { verb: 'accept', id: 'REQ-002' },
+    { cwd: h.repo, env: { XDG_CONFIG_HOME: h.state }, terminal: look },
+  );
+  const shown = look.shown.join('');
+  for (const char of hidden) assert.ok(shown.includes(escapeOf(char)), escapeOf(char));
+  assert.ok(shown.includes(`  statement: "Visible${hidden.map(escapeOf).join('')} text"`), shown);
+  assert.equal(HIDDEN_CHARS.test(shown.replaceAll('\n', '')), false);
+  assert.ok(
+    shown.includes(
+      `WARNING: this display contains ${hidden.length} hidden or control characters, shown as \\u escapes.`,
+    ),
+    shown,
+  );
+  // An item with only visible text gets no warning.
+  const clean = fakeTerminal('n');
+  await humanVerbCommand(
+    { verb: 'accept', id: 'REQ-001' },
+    { cwd: h.repo, env: { XDG_CONFIG_HOME: h.state }, terminal: clean },
+  );
+  assert.equal(clean.shown.join('').includes('WARNING'), false);
+  // The receipt binds the original text, hidden payload included, not the visible part.
+  const r = await humanVerbCommand(
+    { verb: 'accept', id: 'REQ-002' },
+    { cwd: h.repo, env: { XDG_CONFIG_HOME: h.state }, terminal: fakeTerminal('y') },
+  );
+  assert.equal(r.status, 'ok', JSON.stringify(r));
+  assert.equal(r.data.receipt.sha256, requirementHash(requirement));
+  assert.notEqual(
+    r.data.receipt.sha256,
+    requirementHash({ ...requirement, statement: 'Visible text' }),
+  );
+  assert.equal(h.check().data.result, 'pass');
+  // Answers and gate approvals use the same rule.
+  const answer = fakeTerminal('n');
+  await humanVerbCommand(
+    { verb: 'answer', id: 'OQ-001', answer: 'UTC\u{e0041}\u2062' },
+    { cwd: h.repo, env: { XDG_CONFIG_HOME: h.state }, terminal: answer },
+  );
+  assert.ok(answer.shown.join('').includes('  answer: "UTC\\u{e0041}\\u2062"'));
+  const gate = fakeTerminal('n');
+  await humanVerbCommand(
+    { verb: 'approve', gate: 'G1' },
+    { cwd: h.repo, env: { XDG_CONFIG_HOME: h.state }, terminal: gate },
+  );
+  const gateText = gate.shown.join('');
+  assert.ok(gateText.includes(hidden.map(escapeOf).join('')));
+  assert.equal(HIDDEN_CHARS.test(gateText.replaceAll('\n', '')), false);
+  assert.match(gateText, /WARNING: this display contains 26 hidden/);
+  assert.equal(escapeText('a\u001bb\u{e0041}'), 'a\\u001bb\\u{e0041}');
+  assert.equal(literal('a\u00adb'), '"a\\u00adb"');
+});
+
+test('interactive: control and hidden characters in the repository path are escaped', async (t) => {
+  // Windows file names cannot hold C0 controls; elsewhere the path carries ESC and BEL too.
+  const name =
+    process.platform === 'win32'
+      ? 'repo\u2060\u00ad\u{e0041}'
+      : 'repo\u001b[2J\u0007\u2060\u00ad\u{e0041}';
+  const h = humanRepo(t, name);
+  const identity = repositoryIdentity(h.repo);
+  assert.ok(identity.path.endsWith(name));
+  const terminal = fakeTerminal('y');
+  const r = await humanVerbCommand(
+    { verb: 'accept', id: 'REQ-001' },
+    { cwd: h.repo, env: { XDG_CONFIG_HOME: h.state }, terminal },
+  );
+  assert.equal(r.status, 'ok', JSON.stringify(r));
+  const shown = terminal.shown.join('');
+  const escaped = [...name].map((char) => (HIDDEN_CHARS.test(char) ? escapeOf(char) : char));
+  assert.ok(shown.includes(escaped.join('') + '"'), shown);
+  assert.equal(HIDDEN_CHARS.test(shown.replaceAll('\n', '')), false);
+  const count = [...name].filter((char) => HIDDEN_CHARS.test(char)).length;
+  assert.ok(shown.includes(`WARNING: this display contains ${count} hidden`), shown);
+  // The receipt binds the real path.
+  assert.equal(r.data.receipt.repository.path, identity.path);
+  assert.equal(h.check().data.result, 'pass');
+});
+
+const lockReceipt = () =>
+  newReceipt({
+    kind: 'gate',
+    id: 'G1',
+    decision: 'approved',
+    sha256: 'a'.repeat(64),
+    repository: { path: '/repo', rootCommits: ['c'.repeat(40)] },
+    author: 'human:owner',
+    via: 'TUIG_HUMAN_CI',
+  });
+function lockDir(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'tuig-lock-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'tuig', 'receipts.json');
+  mkdirSync(join(dir, 'tuig'));
+  return { dir, file, lock: receiptLockFile(file) };
+}
+const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
+const age = (path, seconds) => {
+  const then = new Date(Date.now() - seconds * 1000);
+  utimesSync(path, then, then);
+};
+const codeOf = (fn) => {
+  try {
+    fn();
+  } catch (error) {
+    return error.code;
+  }
+  return 'no error';
+};
+
+test('receipt lock: concurrent appends from several processes lose no receipt', async (t) => {
+  const { dir, file, lock } = lockDir(t);
+  const module = pathToFileURL(resolve('dist/engine/receipts.js')).href;
+  const script = `import { appendReceipts, newReceipt } from ${JSON.stringify(module)};
+const file = process.argv[1];
+for (let i = 0; i < 15; i++)
+  appendReceipts([newReceipt({ kind: 'gate', id: 'G1', decision: 'approved', sha256: 'b'.repeat(64),
+    repository: { path: '/repo', rootCommits: ['c'.repeat(40)] }, author: 'human:owner', via: 'TUIG_HUMAN_CI' })], file);`;
+  const children = Array.from(
+    { length: 6 },
+    () =>
+      new Promise((done) => {
+        const child = spawn(process.execPath, ['--input-type=module', '-e', script, file], {
+          stdio: ['ignore', 'ignore', 'pipe'],
+        });
+        let stderr = '';
+        child.stderr.on('data', (chunk) => (stderr += chunk));
+        child.on('close', (code) => done({ code, stderr }));
+      }),
+  );
+  for (const result of await Promise.all(children)) assert.equal(result.code, 0, result.stderr);
+  const stored = readReceipts(file);
+  assert.equal(stored.length, 90);
+  assert.equal(new Set(stored.map((receipt) => receipt.receipt)).size, 90);
+  assert.equal(existsSync(lock), false);
+  assert.deepEqual(readdirSync(join(dir, 'tuig')), ['receipts.json']);
+});
+
+test('receipt lock: a live lock times out with a coded error and is never removed', (t) => {
+  const { file, lock } = lockDir(t);
+  for (const [owner, seconds] of [
+    [{ pid: process.pid, host: hostname(), token: 'live' }, 0],
+    // Old, but its owner is alive: still not stale.
+    [{ pid: process.pid, host: hostname(), token: 'live-old' }, 3600],
+    // Old with a dead pid, but on another host: never removed automatically.
+    [{ pid: deadPid(), host: 'another-host.invalid', token: 'remote' }, 3600],
+    // Dead owner, but younger than the stale age.
+    [{ pid: deadPid(), host: hostname(), token: 'young' }, 0],
+  ]) {
+    writeFileSync(lock, JSON.stringify(owner));
+    age(lock, seconds);
+    const started = Date.now();
+    let error;
+    try {
+      appendReceipts([lockReceipt()], file, { timeoutMs: 300 });
+    } catch (caught) {
+      error = caught;
+    }
+    assert.equal(error?.code, 'TUIG_E_RECEIPT_LOCKED', owner.token);
+    assert.ok(Date.now() - started >= 250, owner.token);
+    assert.match(error.message, new RegExp(`process ${owner.pid} on host `));
+    assert.ok(error.fix.length > 0);
+    assert.equal(readFileSync(lock, 'utf8'), JSON.stringify(owner));
+    assert.equal(existsSync(file), false);
+  }
+  assert.ok(ERRORS.TUIG_E_RECEIPT_LOCKED.fix);
+  assert.ok(ERRORS.TUIG_E_RECEIPT_UNVERIFIED.fix);
+});
+
+test('receipt lock: a stale lock (old, owner dead or absent) is removed and the write proceeds', (t) => {
+  const { file, lock } = lockDir(t);
+  for (const content of [
+    JSON.stringify({ pid: deadPid(), host: hostname(), token: 'dead' }),
+    '',
+    '{"pid":',
+  ]) {
+    writeFileSync(lock, content);
+    age(lock, 60);
+    appendReceipts([lockReceipt()], file, { timeoutMs: 300 });
+    assert.equal(existsSync(lock), false);
+    assert.equal(existsSync(lock + '.break'), false);
+  }
+  assert.equal(readReceipts(file).length, 3);
+  // A leftover break file stops automatic removal; the error names it.
+  writeFileSync(lock, '');
+  age(lock, 60);
+  writeFileSync(lock + '.break', '');
+  let error;
+  try {
+    appendReceipts([lockReceipt()], file, { timeoutMs: 200 });
+  } catch (caught) {
+    error = caught;
+  }
+  assert.equal(error?.code, 'TUIG_E_RECEIPT_LOCKED');
+  assert.match(error.message, /stale but .*receipts\.json\.lock\.break exists/);
+  assert.equal(existsSync(lock), true);
+  assert.equal(readReceipts(file).length, 3);
+});
+
+test('receipt lock: no failure path leaves the lock behind', (t) => {
+  const { dir, file, lock } = lockDir(t);
+  writeFileSync(file, '{');
+  assert.equal(
+    codeOf(() => appendReceipts([lockReceipt()], file)),
+    'TUIG_E_RECEIPT',
+  );
+  assert.equal(existsSync(lock), false);
+  rmSync(file);
+  const boom = () => {
+    throw new Error('boom');
+  };
+  assert.equal(
+    codeOf(() => appendReceipts([lockReceipt()], file, { onWritten: boom })),
+    undefined,
+  );
+  assert.equal(existsSync(lock), false);
+  const lost = () => writeFileSync(file, JSON.stringify({ schema_version: 1, receipts: [] }));
+  assert.equal(
+    codeOf(() => appendReceipts([lockReceipt()], file, { onWritten: lost })),
+    'TUIG_E_RECEIPT_UNVERIFIED',
+  );
+  assert.equal(existsSync(lock), false);
+  const broken = () => writeFileSync(file, '{');
+  assert.equal(
+    codeOf(() => appendReceipts([lockReceipt()], file, { onWritten: broken })),
+    'TUIG_E_RECEIPT_UNVERIFIED',
+  );
+  assert.equal(existsSync(lock), false);
+  assert.deepEqual(readdirSync(join(dir, 'tuig')), ['receipts.json']);
+});
+
+test(
+  'receipt lock: a symlinked lock file is refused, never followed or removed',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const { dir, file, lock } = lockDir(t);
+    const target = join(dir, 'elsewhere');
+    writeFileSync(target, 'keep');
+    symlinkSync(target, lock);
+    age(target, 3600);
+    assert.equal(
+      codeOf(() => appendReceipts([lockReceipt()], file)),
+      'TUIG_E_RECEIPT',
+    );
+    assert.equal(readFileSync(target, 'utf8'), 'keep');
+    assert.equal(lstatSync(lock).isSymbolicLink(), true);
+    assert.equal(existsSync(file), false);
+  },
+);
+
+test('accept, then a lost or blocked reject, fails closed before the contract changes', async (t) => {
+  const h = humanRepo(t);
+  assert.equal((await h.human(['contract', 'accept', 'REQ-001'])).status, 'ok');
+  const file = join(h.state, 'tuig', 'receipts.json');
+  const before = readFileSync(file, 'utf8');
+  const contract = h.snapshot();
+  const options = { via: 'TUIG_HUMAN_CI', author: 'human:owner', file };
+  // A concurrent writer that ignores the lock replaces the store right after the rename.
+  const prepared = prepareHumanVerb(h.repo, { verb: 'reject', id: 'REQ-001' });
+  assert.equal(
+    codeOf(() =>
+      commitHumanVerb(prepared, {
+        ...options,
+        lock: { onWritten: () => writeFileSync(file, before) },
+      }),
+    ),
+    'TUIG_E_RECEIPT_UNVERIFIED',
+  );
+  // The human is told; requirements.yaml still says accepted, so the agent has nothing to flip
+  // back, and no rejection event is logged.
+  assert.deepEqual(h.snapshot(), contract);
+  assert.equal(existsSync(receiptLockFile(file)), false);
+  // Another tuig process holds the lock: the reject times out and changes nothing.
+  writeFileSync(
+    receiptLockFile(file),
+    JSON.stringify({ pid: process.pid, host: hostname(), token: 'other' }),
+  );
+  assert.equal(
+    codeOf(() =>
+      commitHumanVerb(prepareHumanVerb(h.repo, { verb: 'reject', id: 'REQ-001' }), {
+        ...options,
+        lock: { timeoutMs: 200 },
+      }),
+    ),
+    'TUIG_E_RECEIPT_LOCKED',
+  );
+  assert.deepEqual(h.snapshot(), contract);
+  assert.equal(readFileSync(file, 'utf8'), before);
+  rmSync(receiptLockFile(file));
+  // The retried reject is stored; the agent re-accepting the text now fails the gate.
+  assert.equal((await h.human(['contract', 'reject', 'REQ-001'])).status, 'ok');
+  h.edit('requirements.yaml', 'status: rejected', 'status: accepted');
+  assert.match(h.check().data.findings[0].message, /latest human receipt records rejected/);
 });
 
 test('receipts for a different repository identity are rejected', async (t) => {

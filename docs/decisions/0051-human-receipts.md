@@ -26,9 +26,17 @@ A verb is authorised in one of two ways:
 
 - Interactive: stdin and stderr are terminals. The verb prints the repository identity
   (canonical path and root commits), the action, the exact content the receipt binds, other
-  context and the content hash. It then asks for `y`. Strings are printed as JSON string literals,
-  with C1 controls and bidirectional formatting characters escaped as well, so contract text
-  cannot hide or reorder what the human sees. Nothing is summarised, by a model or otherwise.
+  context and the content hash. It then asks for `y`. Strings, including the repository path
+  and root commits, are printed as JSON string literals. Escaping is an allow-list: every code
+  point that is not plainly visible is printed as a visible `\uXXXX` escape (`\u{XXXXX}` above
+  U+FFFF). That is every code point in `\p{C}` (controls, format characters such as
+  bidirectional controls and tag characters, private use, unassigned and lone surrogates),
+  `\p{Default_Ignorable_Code_Point}` (soft hyphen, word joiner, invisible operators, variation
+  selectors, fillers and so on), `\p{Zl}` and `\p{Zp}`. The rule applies to every line shown and
+  to the prompt. When the display contains any such code point other than tab and line feed, a
+  `WARNING` line counts them before the content. The receipt still binds the original
+  characters, so hidden text, for example tag-encoded text, cannot make the human approve
+  something other than what they see. Nothing is summarised, by a model or otherwise.
   Any answer other than `y` (case-insensitive, surrounding space ignored) writes nothing
   (`TUIG_E_HUMAN_DECLINED`).
 - Non-interactive: the environment variable `TUIG_HUMAN_CI` is exactly `1`. No other value
@@ -44,7 +52,9 @@ After confirmation the verb re-reads the repository identity and every contract 
 `progress.log`. If anything changed since the display it fails with `TUIG_E_CONTRACT_CHANGED` and
 writes nothing. Otherwise it writes, in this order:
 
-1. The receipt, appended to the user-level store.
+1. The receipt, appended to the user-level store under the receipt lock and then verified by
+   re-reading the store (see Storage and binding). If the new receipt is not in the store, the
+   verb fails with `TUIG_E_RECEIPT_UNVERIFIED` and stops here.
 2. The contract edit, if one is needed. `accept` and `reject` set `status` in
    `requirements.yaml`. `answer` sets `status: answered` and `answer` in `open-questions.yaml`.
    Gate approval edits nothing. The edit goes through the YAML document model, so comments, key
@@ -55,7 +65,13 @@ writes nothing. Otherwise it writes, in this order:
    receipt and in the event.
 3. The event, appended to `progress.log`.
 
-A failure after step 1 leaves a receipt without a status change. That never lets anything pass.
+A failure after step 1 leaves a stored receipt without a status change. For an accept or answer
+that never lets anything pass. For a reject, the stored rejection is the latest receipt, so the
+item fails the gate if anyone later sets it to `accepted`. A receipt that was not stored stops
+the verb before the contract changes, so the human always learns that the decision was not
+recorded. (Before the lock and the verification, a lost `reject` receipt could leave an older
+`accept` receipt for the same content as the latest one, and the requirement edited to
+`rejected` could then be set back to `accepted` by an agent and pass.)
 Repeating an accept on an already accepted requirement writes a fresh receipt and event without
 editing the file, which is how a human re-accepts edited text. No verb ever sets `passes`
 (ADR 0048).
@@ -66,7 +82,36 @@ Receipts live in `$XDG_CONFIG_HOME/tuig/receipts.json` (default `~/.config/tuig/
 beside `trusted.json`, and use the same discipline: the directory is created with mode 0700, the
 file is written to a fresh temporary file with mode 0600 and renamed over the old one, all
 existing entries are kept, and a symlinked, oversized (over 16 MiB) or malformed store is
-refused. Format: `{ "schema_version": 1, "receipts": [ ... ] }`, in the order written. Each
+refused.
+
+Every append holds an exclusive lock for the read, append and rename: `receipts.json.lock` in the
+same directory, created with `O_CREAT | O_EXCL` (mode 0600), which never follows a symlink. It
+holds the owner's pid, host name and a random token. A symlinked or non-regular lock file is
+refused (`TUIG_E_RECEIPT`) and left alone. While the lock is held by someone else, the writer
+retries with jittered exponential backoff (5 ms doubling to 200 ms) for up to 10 seconds, then
+fails with `TUIG_E_RECEIPT_LOCKED`, naming the owner and the lock file, and writes nothing. The
+lock is released in a `finally` block on every exit path, and only if it still holds the
+writer's own token.
+
+Stale-lock policy: a lock is stale only when its modification time is at least 30 seconds old
+and either it has no readable owner (a writer died between creating and filling it) or its owner
+is on this host and that pid no longer exists. A lock from another host, or whose pid is alive
+(including a reused pid), is never removed automatically; the writer times out and the error
+tells the human to check the owner and delete the file. A stale lock is removed only while
+holding a second exclusive file, `receipts.json.lock.break`, after re-reading the lock and
+finding the same content still stale. Holders never take the break file and only breakers delete
+another process's lock, so a live lock created in the meantime is never deleted. If a breaker
+dies while holding the break file, stale locks are no longer removed automatically and the
+timeout error names the leftover break file.
+
+After the rename, still holding the lock, the writer re-reads the store and checks that every
+new receipt is present, field for field. If not, or if the store cannot be read, it fails with
+`TUIG_E_RECEIPT_UNVERIFIED` before the verb edits the contract. This catches a writer that ignores
+the lock (for example an older tuig) when it replaces the store before the check. Such a writer
+can still replace the store after the check; that is the same class as any process running as
+the user (see Threat model).
+
+Format: `{ "schema_version": 1, "receipts": [ ... ] }`, in the order written. Each
 receipt has exactly these fields: `receipt` (a random UUID), `kind` (`requirement`, `question` or
 `gate`), `id`, `decision` (`accepted` or `rejected`, `answered`, `approved`), `sha256`,
 `repository` (`path` and `rootCommits`, as `repositoryIdentity` returns them), `author`
@@ -155,8 +200,9 @@ The adversary is an agent working in a run worktree, or a repository author, who
 Out of scope: a process running as the user outside tuig's sandbox. Such a process can already
 write trust state, and the same holds for receipts. `TUIG_HUMAN_CI=1` is a deliberate,
 documented hole for reviewed automation. Each receipt records that it was used. Concurrent verb
-invocations by the same user can lose one receipt (last rename wins), and the gate then fails
-closed.
+invocations by the same user are serialised by the receipt lock, so none loses a receipt; a verb
+that cannot take the lock, or whose receipt is missing when re-read, fails closed before the
+contract changes.
 
 ### Adoption
 
@@ -174,5 +220,6 @@ and final validation until a human runs the verbs, or adopts receipts, in each c
 where the check runs. CI that runs the gate needs its own receipts, made with `TUIG_HUMAN_CI=1`
 by someone who reviewed the contract. Any edit to agreed text needs a fresh human decision.
 New error codes: `TUIG_E_HUMAN_REQUIRED`, `TUIG_E_HUMAN_DECLINED`, `TUIG_E_RECEIPT`,
-`TUIG_E_CONTRACT_ITEM` and `TUIG_E_CONTRACT_CHANGED`. Changing what a hash covers needs a new
+`TUIG_E_RECEIPT_LOCKED`, `TUIG_E_RECEIPT_UNVERIFIED`, `TUIG_E_CONTRACT_ITEM` and
+`TUIG_E_CONTRACT_CHANGED`. Changing what a hash covers needs a new
 version tag and a new decision.

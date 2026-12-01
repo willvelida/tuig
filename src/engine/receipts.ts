@@ -1,6 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir, userInfo } from 'node:os';
+import {
+  closeSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
+import { homedir, hostname, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { CLI_NAME } from '../cli/name.js';
 import { codedError } from '../cli/errors.js';
@@ -202,15 +212,213 @@ export function readReceipts(file = receiptFile()): Receipt[] {
   return value.receipts;
 }
 
-/** Appends receipts with an atomic replacement that keeps every existing entry. */
-export function appendReceipts(receipts: readonly Receipt[], file = receiptFile()): void {
+/** Lock timing for appendReceipts. Production uses the defaults; tests shorten them. */
+export type ReceiptLockOptions = {
+  /** How long to wait for a live lock before TUIG_E_RECEIPT_LOCKED. Default 10 s. */
+  timeoutMs?: number;
+  /** A lock is only ever considered stale once it is at least this old. Default 30 s. */
+  staleMs?: number;
+  /** Test seam: runs after the rename and before the store is re-read for verification. */
+  onWritten?: () => void;
+};
+type LockOwner = { pid: number; host: string; token: string };
+const LOCK_TIMEOUT_MS = 10_000;
+const LOCK_STALE_MS = 30_000;
+const MAX_LOCK_BYTES = 4096;
+
+export function receiptLockFile(file = receiptFile()): string {
+  return file + '.lock';
+}
+
+function sleep(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** Creates path exclusively (O_EXCL, never through a symlink) holding owner. False if it exists. */
+function createExclusive(path: string, owner: LockOwner): boolean {
+  let fd: number;
+  try {
+    fd = openSync(path, 'wx', 0o600);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    // Windows reports a lock that is being deleted as EPERM or EACCES: treat it as held.
+    if (code === 'EEXIST' || code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')
+      return false;
+    throw codedError('TUIG_E_RECEIPT', 'The receipt lock cannot be created.');
+  }
+  try {
+    writeSync(fd, JSON.stringify(owner));
+  } catch {
+    closeSync(fd);
+    rmSync(path, { force: true });
+    throw codedError('TUIG_E_RECEIPT', 'The receipt lock cannot be written.');
+  }
+  closeSync(fd);
+  return true;
+}
+
+type LockState =
+  | { state: 'absent' }
+  | { state: 'held'; owner: LockOwner | undefined; ageMs: number; text: string };
+
+/** The lock as it stands. A symlink or any other non-regular file is refused, never followed. */
+function inspectLock(path: string): LockState {
+  let stat;
+  try {
+    stat = lstatSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { state: 'absent' };
+    throw codedError('TUIG_E_RECEIPT', 'The receipt lock cannot be read.');
+  }
+  if (stat.isSymbolicLink() || !stat.isFile())
+    throw codedError('TUIG_E_RECEIPT', 'The receipt lock must be a regular file, not a symlink.');
+  let text = '';
+  if (stat.size <= MAX_LOCK_BYTES) {
+    try {
+      text = readFileSync(path, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { state: 'absent' };
+      throw codedError('TUIG_E_RECEIPT', 'The receipt lock cannot be read.');
+    }
+  }
+  let owner: LockOwner | undefined;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (
+      object(value) &&
+      Number.isSafeInteger(value.pid) &&
+      (value.pid as number) > 0 &&
+      typeof value.host === 'string' &&
+      typeof value.token === 'string'
+    )
+      owner = { pid: value.pid as number, host: value.host, token: value.token };
+  } catch {
+    // An empty or partly written lock has no owner.
+  }
+  return { state: 'held', owner, ageMs: Date.now() - stat.mtimeMs, text };
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+}
+
+/**
+ * Stale-lock policy (ADR 0051): a lock is stale only when it is at least staleMs old and either
+ * has no readable owner, or its owner is on this host and that process no longer exists. A lock
+ * from another host, or whose process is alive, is never removed. Removal happens only while
+ * holding the exclusive break file, after re-reading the lock and finding it unchanged, so a
+ * live lock created in the meantime is never deleted.
+ */
+function stale(lock: LockState, staleMs: number): boolean {
+  if (lock.state !== 'held' || lock.ageMs < staleMs) return false;
+  if (!lock.owner) return true;
+  return lock.owner.host === hostname() && !processAlive(lock.owner.pid);
+}
+
+function breakStaleLock(path: string, seen: LockState & { state: 'held' }, staleMs: number): void {
+  const breaker = path + '.break';
+  const owner = { pid: process.pid, host: hostname(), token: randomUUID() };
+  if (!createExclusive(breaker, owner)) return;
+  try {
+    const now = inspectLock(path);
+    if (now.state === 'held' && now.text === seen.text && stale(now, staleMs))
+      rmSync(path, { force: true });
+  } finally {
+    rmSync(breaker, { force: true });
+  }
+}
+
+const safeHost = (host: string) => (/^[A-Za-z0-9._-]{1,253}$/.test(host) ? host : 'unknown');
+
+/** Runs body while holding the exclusive receipt lock beside file; always releases it. */
+function withReceiptLock<T>(file: string, options: ReceiptLockOptions, body: () => T): T {
+  const path = receiptLockFile(file);
+  const timeoutMs = options.timeoutMs ?? LOCK_TIMEOUT_MS;
+  const staleMs = options.staleMs ?? LOCK_STALE_MS;
+  const owner: LockOwner = { pid: process.pid, host: hostname(), token: randomUUID() };
+  const deadline = Date.now() + timeoutMs;
+  let delay = 5;
+  for (;;) {
+    if (createExclusive(path, owner)) break;
+    let lock = inspectLock(path);
+    if (lock.state === 'held' && stale(lock, staleMs)) {
+      breakStaleLock(path, lock, staleMs);
+      if (createExclusive(path, owner)) break;
+      lock = inspectLock(path);
+    }
+    if (Date.now() >= deadline) {
+      const holder =
+        lock.state !== 'held'
+          ? 'another process'
+          : lock.owner
+            ? `process ${lock.owner.pid} on host ${safeHost(lock.owner.host)}`
+            : 'an unknown process';
+      const stuck =
+        lock.state === 'held' && stale(lock, staleMs)
+          ? ` The lock is stale but ${path}.break exists, so it was not removed.`
+          : '';
+      throw codedError(
+        'TUIG_E_RECEIPT_LOCKED',
+        `User receipt state is locked by ${holder}; nothing was written. Lock: ${path}.${stuck}`,
+      );
+    }
+    sleep(Math.min(delay + Math.random() * delay, Math.max(1, deadline - Date.now())));
+    delay = Math.min(delay * 2, 200);
+  }
+  try {
+    return body();
+  } finally {
+    try {
+      const lock = inspectLock(path);
+      if (lock.state === 'held' && lock.owner?.token === owner.token) rmSync(path, { force: true });
+    } catch {
+      // A lock replaced by something else is not ours to remove.
+    }
+  }
+}
+
+/**
+ * Appends receipts with an atomic replacement that keeps every existing entry. The read, append
+ * and rename run under an exclusive lock, and the store is re-read afterwards: if any new receipt
+ * is missing the call fails closed (TUIG_E_RECEIPT_UNVERIFIED) so the caller changes nothing else.
+ */
+export function appendReceipts(
+  receipts: readonly Receipt[],
+  file = receiptFile(),
+  options: ReceiptLockOptions = {},
+): void {
   if (!receipts.every(validReceipt))
     throw codedError('TUIG_E_RECEIPT', 'Refusing invalid receipt.');
-  const value = { schema_version: SCHEMA_VERSION, receipts: [...readReceipts(file), ...receipts] };
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const temp = file + '.' + randomUUID() + '.tmp';
-  writeFileSync(temp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
-  renameSync(temp, file);
+  withReceiptLock(file, options, () => {
+    const value = {
+      schema_version: SCHEMA_VERSION,
+      receipts: [...readReceipts(file), ...receipts],
+    };
+    const temp = file + '.' + randomUUID() + '.tmp';
+    try {
+      writeFileSync(temp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+      renameSync(temp, file);
+    } catch {
+      rmSync(temp, { force: true });
+      throw codedError('TUIG_E_RECEIPT', 'User receipt state cannot be written.');
+    }
+    options.onWritten?.();
+    let stored: Receipt[];
+    try {
+      stored = readReceipts(file);
+    } catch {
+      throw codedError('TUIG_E_RECEIPT_UNVERIFIED');
+    }
+    const written = new Set(stored.map((receipt) => canonicalJson(receipt)));
+    if (!receipts.every((receipt) => written.has(canonicalJson(receipt))))
+      throw codedError('TUIG_E_RECEIPT_UNVERIFIED');
+  });
 }
 
 /** The receipts and identity the gate checks root's contract against. Never throws. */
