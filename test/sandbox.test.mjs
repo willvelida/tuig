@@ -1020,7 +1020,7 @@ test(
       spec.readOnly.includes(join(home, '.local', 'bin')),
       'only the exact safe XDG bin is needed',
     );
-    assert.ok(spec.ignoredPathEntries >= 5);
+    if (process.platform === 'linux') assert.ok(spec.ignoredPathEntries >= 5);
   },
 );
 

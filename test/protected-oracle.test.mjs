@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -430,7 +431,7 @@ test(
       return;
     }
     const f = oracleFixture(t);
-    const source = mkdtempSync('/var/tmp/tuig-oracle-source-');
+    const source = realpathSync(mkdtempSync('/var/tmp/tuig-oracle-source-'));
     t.after(() => rmSync(source, { recursive: true, force: true }));
     const path = join(source, 'secret.py');
     writeFileSync(path, f.bytes);
