@@ -1,0 +1,392 @@
+import { randomUUID } from 'node:crypto';
+import { renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseDocument } from 'yaml';
+import { codedError } from '../cli/errors.js';
+import {
+  CONTRACT_DIR,
+  CONTRACT_FILES,
+  parseContract,
+  readContract,
+  type Contract,
+  type ContractFileKey,
+  type ContractSources,
+} from './contract.js';
+import { repositoryIdentity } from './repository-state.js';
+import {
+  answerHash,
+  appendReceipts,
+  canonicalJson,
+  contractState,
+  gateHash,
+  GATES,
+  newReceipt,
+  questionContent,
+  requirementContent,
+  requirementHash,
+  sameRepository,
+  type GateId,
+  type Receipt,
+  type ReceiptDecision,
+  type ReceiptKind,
+  type ReceiptStore,
+  type ReceiptVia,
+  type RepositoryIdentity,
+} from './receipts.js';
+
+/**
+ * Human-only contract verbs (ADR 0051): `contract accept|reject|answer` and `gate approve`.
+ * prepare reads and validates; commit re-checks, writes the receipt, edits the contract file and
+ * appends the progress.log event. The CLI asks for confirmation between the two.
+ */
+export type HumanRequest =
+  | { verb: 'accept' | 'reject'; id: string }
+  | { verb: 'answer'; id: string; answer: string }
+  | { verb: 'approve'; gate: string };
+type EditKey = 'requirements' | 'openQuestions';
+export type PreparedHumanVerb = {
+  root: string;
+  identity: RepositoryIdentity;
+  kind: ReceiptKind;
+  id: string;
+  decision: ReceiptDecision;
+  sha256: string;
+  /** The contract file this verb rewrites and its new text; absent when nothing changes. */
+  edit?: { key: EditKey; text: string };
+  /** The validated contract sources the human is shown; commit refuses if they changed. */
+  sources: ContractSources;
+  /** Exact content for the human: strings are JSON-escaped, never summarised. */
+  display: string;
+  prompt: string;
+};
+export type HumanVerbResult = {
+  receipt: Receipt;
+  changedFile: string | null;
+  progressEvent: string;
+};
+
+const MAX_ANSWER = 4000;
+
+/** JSON string literal with every control, C1 and bidirectional formatting character escaped. */
+export function literal(value: unknown): string {
+  return escapeText(JSON.stringify(value) ?? 'undefined');
+}
+const escapeText = (text: string) =>
+  text.replace(
+    /[\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g,
+    (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'),
+  );
+
+/** Same safe YAML 1.2 options as the loader (ADR 0046). */
+function yamlDocument(source: string) {
+  return parseDocument(source.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'), {
+    version: '1.2',
+    schema: 'core',
+    customTags: [],
+    merge: false,
+    uniqueKeys: true,
+    strict: true,
+    prettyErrors: false,
+  });
+}
+
+/**
+ * Rewrites one item's fields through the YAML document model, so comments, key order and
+ * scalar styles survive. The result must parse to exactly the expected contract (fail closed).
+ */
+function editContract(
+  sources: ContractSources,
+  key: EditKey,
+  list: string,
+  index: number,
+  changes: Record<string, string>,
+  expected: unknown[],
+): string {
+  const doc = yamlDocument(sources[key]);
+  for (const [field, value] of Object.entries(changes)) doc.setIn([list, index, field], value);
+  const text = doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+  const edited = parseContract({ ...sources, [key]: text });
+  const actual = key === 'requirements' ? edited.requirements : edited.openQuestions;
+  if (canonicalJson(actual) !== canonicalJson(expected))
+    throw codedError(
+      'TUIG_E_CONTRACT',
+      'Contract is invalid: ' +
+        CONTRACT_FILES[key] +
+        ': the edit could not be applied without changing other content',
+    );
+  return text;
+}
+
+const fieldLines = (record: Record<string, unknown>) =>
+  Object.entries(record).map(([key, value]) => '  ' + key + ': ' + literal(value));
+
+function display(
+  identity: RepositoryIdentity,
+  action: string,
+  bound: string[],
+  context: string[],
+  sha256: string,
+): string {
+  return [
+    'Repository: ' + escapeText(identity.path),
+    'Root commits: ' + identity.rootCommits.join(', '),
+    'Action: ' + action,
+    'Exact content the receipt binds (strings are JSON-escaped, not summarised):',
+    ...bound,
+    ...(context.length ? ['Context, not bound by the receipt:', ...context] : []),
+    'Content sha256: ' + sha256,
+    'The receipt is written to user-level state outside the repository.',
+  ].join('\n');
+}
+
+function findIndex(items: readonly { id: string }[], id: string, pattern: RegExp): number {
+  if (!pattern.test(id)) throw codedError('TUIG_E_USAGE', 'Invalid contract item ID.');
+  const index = items.findIndex((item) => item.id === id);
+  if (index < 0) throw codedError('TUIG_E_CONTRACT_ITEM');
+  return index;
+}
+
+/** Reads and validates root's contract and computes what the human is asked to confirm. */
+export function prepareHumanVerb(root: string, request: HumanRequest): PreparedHumanVerb {
+  const identity = repositoryIdentity(root);
+  const { contract, sources } = readContract(identity.path);
+  const base = { root: identity.path, identity, sources };
+  if (request.verb === 'accept' || request.verb === 'reject') {
+    const index = findIndex(contract.requirements, request.id, /^REQ-[0-9]{3,}$/);
+    const requirement = contract.requirements[index]!;
+    const decision = request.verb === 'accept' ? 'accepted' : 'rejected';
+    const sha256 = requirementHash(requirement);
+    const expected = contract.requirements.map((item, at) =>
+      at === index ? { ...item, status: decision } : item,
+    );
+    const edit =
+      requirement.status === decision
+        ? undefined
+        : {
+            key: 'requirements' as const,
+            text: editContract(
+              sources,
+              'requirements',
+              'requirements',
+              index,
+              { status: decision },
+              expected,
+            ),
+          };
+    return {
+      ...base,
+      kind: 'requirement',
+      id: requirement.id,
+      decision,
+      sha256,
+      ...(edit ? { edit } : {}),
+      display: display(
+        identity,
+        `${request.verb} requirement ${requirement.id}: sets status ${decision} in ${CONTRACT_DIR}/${CONTRACT_FILES.requirements} (now ${requirement.status})`,
+        fieldLines(requirementContent(requirement)),
+        fieldLines({
+          status: requirement.status,
+          source: requirement.source,
+          as_of: requirement.as_of,
+          author: requirement.author,
+          confidence: requirement.confidence,
+        }),
+        sha256,
+      ),
+      prompt: `${request.verb === 'accept' ? 'Accept' : 'Reject'} ${requirement.id} as shown? [y/N] `,
+    };
+  }
+  if (request.verb === 'answer') {
+    const index = findIndex(contract.openQuestions, request.id, /^OQ-[0-9]{3,}$/);
+    if (
+      typeof request.answer !== 'string' ||
+      !/\S/.test(request.answer) ||
+      request.answer.length > MAX_ANSWER
+    )
+      throw codedError('TUIG_E_USAGE', 'The answer must be 1 to 4000 characters of text.');
+    const question = contract.openQuestions[index]!;
+    const answered = { ...question, status: 'answered' as const, answer: request.answer };
+    const sha256 = answerHash(answered);
+    const expected = contract.openQuestions.map((item, at) => (at === index ? answered : item));
+    const edit =
+      question.status === 'answered' && question.answer === request.answer
+        ? undefined
+        : {
+            key: 'openQuestions' as const,
+            text: editContract(
+              sources,
+              'openQuestions',
+              'questions',
+              index,
+              { status: 'answered', answer: request.answer },
+              expected,
+            ),
+          };
+    return {
+      ...base,
+      kind: 'question',
+      id: question.id,
+      decision: 'answered',
+      sha256,
+      ...(edit ? { edit } : {}),
+      display: display(
+        identity,
+        `answer question ${question.id}: sets status answered and the answer below in ${CONTRACT_DIR}/${CONTRACT_FILES.openQuestions} (now ${question.status})`,
+        fieldLines(questionContent(answered)),
+        fieldLines({
+          status: question.status,
+          source: question.source,
+          as_of: question.as_of,
+          author: question.author,
+        }),
+        sha256,
+      ),
+      prompt: `Record this answer to ${question.id}? [y/N] `,
+    };
+  }
+  if (request.verb !== 'approve' || !Object.hasOwn(GATES, request.gate))
+    throw codedError('TUIG_E_USAGE', 'Gate must be G1, G2, G3 or G4.');
+  const gate = request.gate as GateId;
+  const sha256 = gateHash(gate, contract);
+  return {
+    ...base,
+    kind: 'gate',
+    id: gate,
+    decision: 'approved',
+    sha256,
+    display: display(
+      identity,
+      `approve gate ${gate} (${GATES[gate]}) for the contract state below; any later contract change makes the approval stale`,
+      escapeText(JSON.stringify({ gate, contract: contractState(contract) }, null, 2))
+        .split('\n')
+        .map((line) => '  ' + line),
+      [],
+      sha256,
+    ),
+    prompt: `Approve ${gate} (${GATES[gate]}) for this contract state? [y/N] `,
+  };
+}
+
+function replaceFile(path: string, text: string): void {
+  const temp = path + '.' + randomUUID() + '.tmp';
+  writeFileSync(temp, text, { flag: 'wx' });
+  renameSync(temp, path);
+}
+
+/**
+ * Re-checks the repository and contract, then writes the receipt first, the contract edit second
+ * and the progress.log event last. A failure after the receipt leaves no unreceipted change.
+ */
+export function commitHumanVerb(
+  prepared: PreparedHumanVerb,
+  options: { via: ReceiptVia; author: string; file: string; at?: string },
+): HumanVerbResult {
+  const changed = () => codedError('TUIG_E_CONTRACT_CHANGED');
+  if (!sameRepository(repositoryIdentity(prepared.root), prepared.identity)) throw changed();
+  let current: ContractSources;
+  try {
+    current = readContract(prepared.root).sources;
+  } catch {
+    throw changed();
+  }
+  for (const key of Object.keys(CONTRACT_FILES) as ContractFileKey[])
+    if (key !== 'progress' && current[key] !== prepared.sources[key]) throw changed();
+  const receipt = newReceipt(
+    {
+      kind: prepared.kind,
+      id: prepared.id,
+      decision: prepared.decision,
+      sha256: prepared.sha256,
+      repository: prepared.identity,
+      author: options.author,
+      via: options.via,
+    },
+    options.at,
+  );
+  appendReceipts([receipt], options.file);
+  const dir = join(prepared.root, ...CONTRACT_DIR.split('/'));
+  let changedFile: string | null = null;
+  if (prepared.edit) {
+    replaceFile(join(dir, CONTRACT_FILES[prepared.edit.key]), prepared.edit.text);
+    changedFile = CONTRACT_DIR + '/' + CONTRACT_FILES[prepared.edit.key];
+  }
+  const progressEvent = progressLine(receipt);
+  const progress = current.progress;
+  replaceFile(join(dir, CONTRACT_FILES.progress), progress + progressEvent + '\n');
+  return { receipt, changedFile, progressEvent };
+}
+
+/**
+ * The progress.log event for a receipt: `<at> <human author> decision human-receipt <decision>
+ * <id> sha256=<hex> via=<interactive|TUIG_HUMAN_CI> receipt=<uuid>`. It is a readable trail only;
+ * the user-level receipt is the authority.
+ */
+export function progressLine(receipt: Receipt): string {
+  return [
+    receipt.at,
+    receipt.author,
+    'decision',
+    'human-receipt',
+    receipt.decision,
+    receipt.id,
+    'sha256=' + receipt.sha256,
+    'via=' + receipt.via,
+    'receipt=' + receipt.receipt,
+  ].join(' ');
+}
+
+export type GateState = {
+  gate: GateId;
+  name: string;
+  status: 'approved' | 'stale' | 'missing';
+  /** sha256 of the current contract state for this gate. */
+  sha256: string;
+  approval?: { at: string; author: string; via: ReceiptVia; sha256: string };
+};
+
+/** Read-only gate query: the latest approval in this repository against the current contract. */
+export function gateStatus(contract: Contract, store: ReceiptStore): GateState[] {
+  if (store.problem !== undefined || store.identity === undefined)
+    throw codedError('TUIG_E_RECEIPT', 'Receipts cannot be verified: ' + store.problem);
+  const identity = store.identity;
+  return (Object.keys(GATES) as GateId[]).map((gate) => {
+    const sha256 = gateHash(gate, contract);
+    const latest = store.receipts
+      .filter(
+        (receipt) =>
+          receipt.kind === 'gate' &&
+          receipt.id === gate &&
+          receipt.decision === 'approved' &&
+          sameRepository(receipt.repository, identity),
+      )
+      .at(-1);
+    return {
+      gate,
+      name: GATES[gate],
+      status: !latest ? 'missing' : latest.sha256 === sha256 ? 'approved' : 'stale',
+      sha256,
+      ...(latest
+        ? {
+            approval: {
+              at: latest.at,
+              author: latest.author,
+              via: latest.via,
+              sha256: latest.sha256,
+            },
+          }
+        : {}),
+    };
+  });
+}
+
+/** True when gate has a current human approval for root's contract. Never throws. */
+export function gateApproved(root: string, gate: GateId, store: ReceiptStore): boolean {
+  try {
+    const { contract } = readContract(root);
+    return gateStatus(contract, store).some(
+      (state) => state.gate === gate && state.status === 'approved',
+    );
+  } catch {
+    return false;
+  }
+}

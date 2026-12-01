@@ -82,3 +82,6 @@ check. Hidden-oracle checks stay hidden: only their names appear in task metadat
 need `size: feature` where EARS should apply. Enforcing who may set `accepted` (Step 4.3) and
 the agent tools that write contract files (Step 4.4) are separate. Any change to these rules
 needs a new decision.
+
+Cross-reference: ADR 0051 (Step 4.3) adds the `unreceipted_acceptance` and `unreceipted_answer`
+rules, which require human receipts in the verb and in final validation.

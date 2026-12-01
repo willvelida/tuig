@@ -1,0 +1,22 @@
+{
+  "id": "receipt-size-edited",
+  "description": "An accepted feature-sized requirement is relabelled small after the human receipt, which would drop the EARS rule.",
+  "receipts": { "after": 0 },
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": "    size: feature\n",
+      "replace": "    size: small\n"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "unreceipted_acceptance",
+      "file": "requirements.yaml",
+      "id": "REQ-001",
+      "message": "accepted requirement content changed after the human receipt; a human must review it and run tuig contract accept REQ-001"
+    }
+  ]
+}

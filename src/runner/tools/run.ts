@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { SAFE_GIT_ENV } from '../../engine/git.js';
+import { isHumanOptIn } from '../../engine/human-env.js';
 import { workspacePath } from './paths.js';
 import { sandboxArgv, sandboxSpec, type Sandbox } from '../../sandbox/index.js';
 import { sandboxEnvironment } from '../../sandbox/environment.js';
@@ -64,7 +65,8 @@ export function minimalEnv(
     ...(process.platform === 'win32' ? ['SystemRoot', 'WINDIR', 'PATHEXT'] : []),
   ];
   for (const name of [...names, ...passEnv])
-    if (process.env[name] !== undefined) env[name] = process.env[name];
+    // Human opt-ins never reach a tool, even when trusted passEnv lists them (ADR 0051).
+    if (!isHumanOptIn(name) && process.env[name] !== undefined) env[name] = process.env[name];
   if (pythonCacheIsolation) {
     // A fresh process-private prefix prevents reading forged workspace bytecode.
     env.PYTHONPYCACHEPREFIX = join(home, 'pycache');

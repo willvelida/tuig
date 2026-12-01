@@ -74,7 +74,7 @@ if (process.exitCode === undefined) {
             {
               usage:
                 CLI_NAME +
-                ' [--help | --version | agents-start-here | docs get <topic> | doctor | checks [--json] [--binary-under-test <path>] | init [--write-agents-md] | trust | template diff | run <task-id> | run --instruction <text> | run --resume <id> | runs show <id> | runs replay <id> --adapter replay | runs cleanup <id> | contract check [--task <id>]]',
+                ' [--help | --version | agents-start-here | docs get <topic> | doctor | checks [--json] [--binary-under-test <path>] | init [--write-agents-md] | trust | template diff | run <task-id> | run --instruction <text> | run --resume <id> | runs show <id> | runs replay <id> --adapter replay | runs cleanup <id> | contract check [--task <id>] | contract accept <REQ-id> | contract reject <REQ-id> | contract answer <OQ-id> <answer> | gate approve <G1-G4> | gate status]',
             },
             { status: 'ok' },
           );
@@ -188,6 +188,27 @@ if (process.exitCode === undefined) {
     } else if (verb === 'contract' && operation === 'check' && positionals.length === 2) {
       const { contractCheckCommand } = await import('./cli/commands/contract.js');
       result = contractCheckCommand(process.cwd(), values.task);
+    } else if (
+      (verb === 'contract' &&
+        (operation === 'accept' || operation === 'reject') &&
+        topic &&
+        positionals.length === 3) ||
+      (verb === 'contract' && operation === 'answer' && topic && positionals.length === 4) ||
+      (verb === 'gate' && operation === 'approve' && topic && positionals.length === 3)
+    ) {
+      const { humanVerbCommand, humanOptIn, stdioTerminal } =
+        await import('./cli/commands/human.js');
+      result = await humanVerbCommand(
+        operation === 'approve'
+          ? { verb: 'approve', gate: topic }
+          : operation === 'answer'
+            ? { verb: 'answer', id: topic, answer: positionals[3]! }
+            : { verb: operation === 'accept' ? 'accept' : 'reject', id: topic },
+        { terminal: humanOptIn(process.env) ? null : stdioTerminal() },
+      );
+    } else if (verb === 'gate' && operation === 'status' && positionals.length === 2) {
+      const { gateStatusCommand } = await import('./cli/commands/human.js');
+      result = gateStatusCommand(process.cwd());
     } else if (verb === 'checks' && positionals.length === 1) {
       const { checksCommand } = await import('./cli/commands/checks.js');
       result = await checksCommand(process.cwd(), values['binary-under-test']);

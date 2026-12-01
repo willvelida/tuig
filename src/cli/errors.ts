@@ -19,7 +19,27 @@ export const ERRORS = {
   },
   TUIG_E_CONTRACT_CHECK: {
     message: 'Contract traceability check failed.',
-    fix: `Fix each finding in data.findings (data.contractCheck.findings for a run) as described in docs/reference/contract.md, then run ${CLI_NAME} contract check again.`,
+    fix: `Fix each finding in data.findings (data.contractCheck.findings for a run) as described in docs/reference/contract.md, then run ${CLI_NAME} contract check again. An unreceipted_acceptance or unreceipted_answer finding needs a human to review the item and run ${CLI_NAME} contract accept or ${CLI_NAME} contract answer at a terminal.`,
+  },
+  TUIG_E_CONTRACT_ITEM: {
+    message: 'The contract has no item with that ID.',
+    fix: 'Check the REQ-NNN or OQ-NNN ID in .tuig/contract/requirements.yaml or open-questions.yaml, then retry.',
+  },
+  TUIG_E_CONTRACT_CHANGED: {
+    message: 'The contract changed while waiting for confirmation; nothing was written.',
+    fix: 'Review the current contract and run the command again.',
+  },
+  TUIG_E_HUMAN_REQUIRED: {
+    message: 'This command records a human decision and needs a person at a terminal.',
+    fix: `Run it in an interactive terminal and confirm, or, for reviewed non-interactive use only, set TUIG_HUMAN_CI=1 (exactly). Agents must ask the human instead.`,
+  },
+  TUIG_E_HUMAN_DECLINED: {
+    message: 'The human did not confirm; nothing was written.',
+    fix: 'Review the item shown, then run the command again and answer y to confirm.',
+  },
+  TUIG_E_RECEIPT: {
+    message: 'User receipt state is unreadable, invalid or cannot be written.',
+    fix: `Inspect XDG_CONFIG_HOME/tuig/receipts.json (default ~/.config/tuig/receipts.json); it must be a regular file in the format in docs/reference/contract.md. Then retry.`,
   },
   TUIG_E_DIRTY: {
     message: 'Run base has uncommitted changes.',

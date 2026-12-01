@@ -1,0 +1,28 @@
+{
+  "id": "receipt-answer-edited",
+  "description": "A human-answered question's answer is edited after the receipt.",
+  "receipts": { "after": 1 },
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/open-questions.yaml",
+      "search": "    status: open\n    source: review call",
+      "replace": "    status: answered\n    answer: UTC, documented in db/schema.sql.\n    source: review call"
+    },
+    {
+      "op": "replace",
+      "file": ".tuig/contract/open-questions.yaml",
+      "search": "answer: UTC, documented in db/schema.sql.",
+      "replace": "answer: Local time."
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "unreceipted_answer",
+      "file": "open-questions.yaml",
+      "id": "OQ-002",
+      "message": "answered question content changed after the human receipt; a human must run tuig contract answer OQ-002 <answer>"
+    }
+  ]
+}

@@ -66,6 +66,67 @@ export function plantCase(repo, testCase) {
   return testCase.hiddenChecks ?? inputs.hiddenChecks;
 }
 
+// Test-only receipt store (ADR 0051): a fixed fake repository identity and receipts built from
+// the planted contract. The user's real receipt state is never read.
+export const CORPUS_IDENTITY = { path: '/corpus/repository', rootCommits: ['0'.repeat(40)] };
+const OTHER_IDENTITY = { path: '/corpus/other-repository', rootCommits: ['0'.repeat(40)] };
+const RECEIPT_OPTIONS = {
+  author: 'human:corpus',
+  via: 'TUIG_HUMAN_CI',
+  at: '2026-12-02T00:00:00Z',
+};
+
+/**
+ * A case's `receipts` field: absent means receipts for every accepted requirement and answered
+ * question once all mutations are applied (a human accepted the contract as it stands).
+ * `after: n` builds them after only the first n mutations, so later edits come after the
+ * human's receipt. `identity: "other"` binds them to another repository. `append` adds later
+ * receipts for the same content. `problem: true` is an unreadable store.
+ */
+function caseReceipts(receipts, directory, testCase) {
+  const spec = testCase.receipts ?? {};
+  if (spec.problem)
+    return {
+      identity: CORPUS_IDENTITY,
+      receipts: [],
+      problem: 'the user receipt state is unreadable or invalid',
+    };
+  let source = join(directory, 'repo');
+  if (spec.after !== undefined) {
+    source = join(directory, 'receipted');
+    plantCase(source, { ...testCase, mutations: testCase.mutations.slice(0, spec.after) });
+  }
+  let contract;
+  try {
+    contract = receipts.loadContract(source);
+  } catch {
+    return { identity: CORPUS_IDENTITY, receipts: [] };
+  }
+  const repository = spec.identity === 'other' ? OTHER_IDENTITY : CORPUS_IDENTITY;
+  const list = receipts.receiptsForContract(contract, repository, RECEIPT_OPTIONS);
+  for (const extra of spec.append ?? []) {
+    const items = extra.kind === 'requirement' ? contract.requirements : contract.openQuestions;
+    const item = items.find((candidate) => candidate.id === extra.id);
+    assert.ok(item, testCase.id + ': receipt target missing');
+    const sha256 =
+      extra.kind === 'requirement' ? receipts.requirementHash(item) : receipts.answerHash(item);
+    list.push(
+      receipts.newReceipt(
+        {
+          ...RECEIPT_OPTIONS,
+          kind: extra.kind,
+          id: extra.id,
+          decision: extra.decision,
+          sha256,
+          repository,
+        },
+        RECEIPT_OPTIONS.at,
+      ),
+    );
+  }
+  return { identity: CORPUS_IDENTITY, receipts: list };
+}
+
 const matches = (expected, finding) =>
   finding.rule === expected.rule &&
   finding.file === expected.file &&
@@ -74,7 +135,7 @@ const matches = (expected, finding) =>
   (expected.message === undefined || finding.message === expected.message);
 
 /** Runs one case through the gate in a fresh temporary repository. */
-export function runContractLinkCase(gate, testCase) {
+export function runContractLinkCase(gate, testCase, receipts) {
   const directory = mkdtempSync(join(tmpdir(), 'tuig-contract-links-'));
   try {
     const repo = join(directory, 'repo');
@@ -84,6 +145,7 @@ export function runContractLinkCase(gate, testCase) {
       checks: visible.checks,
       hiddenChecks,
       inputFindings: visible.findings,
+      ...(receipts ? { receipts: caseReceipts(receipts, directory, testCase) } : {}),
     });
     const caught = testCase.expect.filter((expected) =>
       result.findings.some((finding) => matches(expected, finding)),
@@ -112,7 +174,13 @@ export function runContractLinkCase(gate, testCase) {
 
 export async function runContractLinkCorpus(gate) {
   const module = gate ?? (await import('../dist/engine/contract-check.js'));
-  const cases = listContractLinkCases().map((testCase) => runContractLinkCase(module, testCase));
+  const receipts = {
+    ...(await import('../dist/engine/receipts.js')),
+    ...(await import('../dist/engine/contract.js')),
+  };
+  const cases = listContractLinkCases().map((testCase) =>
+    runContractLinkCase(module, testCase, receipts),
+  );
   return {
     cases,
     planted: cases.reduce((sum, item) => sum + item.planted, 0),
@@ -200,6 +268,43 @@ const GATE_PROBES = [
       /if \(entry !== segment\)\s+throw codedError\('TUIG_E_CONFIG', CHECKS_NAME_MISMATCH\);\s+path = join\(path, segment\);/,
     replace: 'path = join(path, entry);',
   },
+  // Human receipts (ADR 0051).
+  {
+    name: 'drop receipt checks from the gate',
+    search: 'if (inputs.receipts)',
+    replace: 'if (false)',
+  },
+  {
+    name: 'skip receipts for accepted requirements',
+    search: "if (requirement.status !== 'accepted')",
+    replace: 'if (true)',
+  },
+  {
+    name: 'skip receipts for answered questions',
+    search: "if (question.status !== 'answered')",
+    replace: 'if (true)',
+  },
+  {
+    name: 'accept a receipt for different content',
+    search: 'if (latest.sha256 !== sha256)',
+    replace: 'if (false)',
+  },
+  {
+    name: 'treat a rejection receipt as acceptance',
+    search: 'if (latest.decision !== decision)',
+    replace: 'if (false)',
+  },
+  {
+    name: 'accept receipts from another repository',
+    search: 'forItem.filter((receipt) => sameRepository(receipt.repository, identity))',
+    replace: 'forItem.filter(() => true)',
+  },
+  {
+    name: 'fail open on an unreadable receipt store',
+    search:
+      /if \(store\.problem !== undefined \|\| store\.identity === undefined\)\s+return 'cannot be verified: ' \+ \(store\.problem \?\? 'the repository identity is unknown'\);/,
+    replace: 'if (store.problem !== undefined) return undefined;',
+  },
 ];
 
 // Hook probes run the final-validation regression tests against a mutated run.js copy.
@@ -214,9 +319,23 @@ const HOOK_PROBES = [
   {
     name: 'let a run pass after the worktree contract is deleted',
     file: 'engine/contract-check.js',
-    search: 'return checkContract(worktree, { checks, hiddenChecks, required: true });',
-    replace: 'return checkContract(worktree, { checks, hiddenChecks, required: false });',
+    search: 'return checkContract(worktree, { checks, hiddenChecks, required: true, receipts });',
+    replace: 'return checkContract(worktree, { checks, hiddenChecks, required: false, receipts });',
     test: '^final validation: deleting the contract in the worktree fails closed',
+  },
+  {
+    name: 'run the final gate without receipts',
+    file: 'cli/commands/run.js',
+    search: 'loadReceiptStore(root)',
+    replace: 'undefined',
+    test: '^final validation: an accepted requirement without a receipt fails the run',
+  },
+  {
+    name: 'check receipts against the run worktree identity',
+    file: 'cli/commands/run.js',
+    search: 'loadReceiptStore(root)',
+    replace: 'loadReceiptStore(workspace.path)',
+    test: '^final validation: a passing contract is recorded and the run succeeds',
   },
 ];
 

@@ -1,0 +1,22 @@
+{
+  "id": "receipt-title-edited",
+  "description": "An accepted requirement's title is edited after the human receipt.",
+  "receipts": { "after": 0 },
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": "title: Monthly CSV export",
+      "replace": "title: Monthly CSV export and import"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "unreceipted_acceptance",
+      "file": "requirements.yaml",
+      "id": "REQ-001",
+      "message": "accepted requirement content changed after the human receipt; a human must review it and run tuig contract accept REQ-001"
+    }
+  ]
+}

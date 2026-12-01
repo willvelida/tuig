@@ -1,0 +1,28 @@
+{
+  "id": "receipt-agent-accepted",
+  "description": "An agent sets a proposed requirement to accepted and covers it, without a human receipt.",
+  "receipts": { "after": 0 },
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": "    status: proposed\n    source: review call",
+      "replace": "    status: accepted\n    source: review call"
+    },
+    {
+      "op": "replace",
+      "file": ".tuig/contract/acceptance.json",
+      "search": "\"requirements\": [\"REQ-002\"]",
+      "replace": "\"requirements\": [\"REQ-002\", \"REQ-004\"]"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "unreceipted_acceptance",
+      "file": "requirements.yaml",
+      "id": "REQ-004",
+      "message": "accepted requirement has no human receipt; a human must review it and run tuig contract accept REQ-004"
+    }
+  ]
+}

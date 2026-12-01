@@ -16,6 +16,7 @@ import { delimiter, join } from 'node:path';
 import { Ajv } from 'ajv';
 import { initialize } from '../dist/engine/init.js';
 import { trustRepository } from '../dist/engine/trust.js';
+import { readReceipts, receiptFile, recordContractReceipts } from '../dist/engine/receipts.js';
 import { runCommand, showRun } from '../dist/cli/commands/run.js';
 import { replayRun, comparable } from '../dist/cli/commands/replay.js';
 import { detectSandbox } from '../dist/sandbox/index.js';
@@ -158,6 +159,7 @@ function fixture(t, { contract, ignoreContract = false } = {}) {
     'fixture',
   ]);
   trustRepository(repo);
+  recordContractReceipts(repo);
   return { repo, git, config, configPath };
 }
 
@@ -358,3 +360,38 @@ test(
     ]);
   },
 );
+
+// Step 4.3 (ADR 0051): the same contracts fail without a matching human receipt.
+test('final validation: an accepted requirement without a receipt fails the run', async (t) => {
+  const f = fixture(t, { contract: (repo) => writeContract(repo, ['visible']) });
+  rmSync(receiptFile());
+  const r = await run(f);
+  assert.ok(envelopeCheck(r), JSON.stringify(envelopeCheck.errors));
+  assert.equal(r.status, 'error');
+  assert.equal(r.data.state, 'FAILED_VALIDATION');
+  assert.equal(r.error.code, 'TUIG_E_CONTRACT_CHECK');
+  assert.equal(r.next_action, r.error.fix);
+  assert.deepEqual(r.data.contractCheck.byRule, { unreceipted_acceptance: 1 });
+  assert.equal(
+    r.data.contractCheck.findings[0].message,
+    'accepted requirement has no human receipt; a human must review it and run tuig contract accept REQ-001',
+  );
+  const [event] = events(f, r.data.id).filter((item) => item.type === 'contract_check');
+  assert.ok(eventCheck(event), JSON.stringify(eventCheck.errors));
+  assert.equal(event.data.result, 'fail');
+  await assertReplays(f, r.data.id);
+});
+
+test('final validation: receipts bound to another repository identity do not count', async (t) => {
+  const f = fixture(t, { contract: (repo) => writeContract(repo, ['visible']) });
+  const file = receiptFile();
+  const receipts = readReceipts(file).map((receipt) => ({
+    ...receipt,
+    repository: { ...receipt.repository, path: receipt.repository.path + '-clone' },
+  }));
+  writeFileSync(file, JSON.stringify({ schema_version: 1, receipts }));
+  const r = await run(f);
+  assert.equal(r.data.state, 'FAILED_VALIDATION');
+  assert.deepEqual(r.data.contractCheck.byRule, { unreceipted_acceptance: 1 });
+  assert.match(r.data.contractCheck.findings[0].message, /only for a different repository/);
+});

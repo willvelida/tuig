@@ -55,6 +55,7 @@ import {
 import { finalOracle, loadOracle, type Oracle, type TaskVerdict } from '../../engine/oracle.js';
 import { secretGate, SECRET_GATE_FIX, type SecretGateResult } from '../../engine/secret-gate.js';
 import { finalContractCheck, type ContractCheckResult } from '../../engine/contract-check.js';
+import { loadReceiptStore } from '../../engine/receipts.js';
 import {
   workspaceIdentity,
   verifyWorkspace,
@@ -388,6 +389,8 @@ export async function runCommand(options: {
               workspace.path,
               checkConfig.checks.map((check) => check.name),
               oracle?.checks ?? [],
+              // Receipts are bound to the main repository, never the run worktree (ADR 0051).
+              loadReceiptStore(root),
             );
             if (contractResult) {
               appendEvent(store, 'contract_check', contractResult);

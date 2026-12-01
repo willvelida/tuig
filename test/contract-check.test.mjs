@@ -26,6 +26,7 @@ import { CHECKS_NAME_MISMATCH, loadChecks } from '../dist/checks/config.js';
 import { loadOracle } from '../dist/engine/oracle.js';
 import { initialize } from '../dist/engine/init.js';
 import { trustRepository } from '../dist/engine/trust.js';
+import { recordContractReceipts } from '../dist/engine/receipts.js';
 import {
   listContractLinkCases,
   plantCase,
@@ -312,6 +313,7 @@ function cliRepo(t, { contract = true } = {}) {
   );
   assert.equal(committed.status, 0, committed.stderr);
   trustRepository(repo);
+  recordContractReceipts(repo);
   const cli = (...args) => {
     const r = spawnSync(process.execPath, [resolve('dist/main.js'), ...args], {
       cwd: repo,
@@ -446,4 +448,37 @@ test('CLI: a wrong-case checks file fails closed for tuig checks and contract ch
   // A missing checks file is still reported as an unconfigured repository.
   rmSync(join(dir, 'Checks.json'));
   assert.equal(cli('checks').error.code, 'TUIG_E_UNCONFIGURED');
+});
+
+// Step 4.3 (ADR 0051): the same contracts fail without a matching human receipt.
+test('CLI: contract check fails accepted requirements that have no human receipt', (t) => {
+  const { cli } = cliRepo(t);
+  rmSync(join(process.env.XDG_CONFIG_HOME, 'tuig', 'receipts.json'));
+  const fail = cli('contract', 'check');
+  assert.equal(fail.status, 'error');
+  assert.equal(fail.error.code, 'TUIG_E_CONTRACT_CHECK');
+  assert.equal(fail.next_action, fail.error.fix);
+  assert.match(fail.next_action, /tuig contract accept/);
+  assert.deepEqual(fail.data.byRule, { dangling_check: 1, unreceipted_acceptance: 2 });
+  assert.deepEqual(
+    fail.data.findings.filter((finding) => finding.rule === 'unreceipted_acceptance'),
+    ['REQ-001', 'REQ-002'].map((id) => ({
+      rule: 'unreceipted_acceptance',
+      file: 'requirements.yaml',
+      id,
+      message: `accepted requirement has no human receipt; a human must review it and run tuig contract accept ${id}`,
+    })),
+  );
+});
+
+test('engine: receipts are checked only when a receipt store is given', (t) => {
+  const { repo, hiddenChecks } = planted(t);
+  const checks = ['tests', 'lint'];
+  assert.equal(checkContract(repo, { checks, hiddenChecks }).result, 'pass');
+  const store = { identity: { path: '/x', rootCommits: ['0'.repeat(40)] }, receipts: [] };
+  const result = checkContract(repo, { checks, hiddenChecks, receipts: store });
+  assert.deepEqual(result.byRule, { unreceipted_acceptance: 2 });
+  assert.deepEqual(finalContractCheck(repo, repo, checks, hiddenChecks, store).byRule, {
+    unreceipted_acceptance: 2,
+  });
 });

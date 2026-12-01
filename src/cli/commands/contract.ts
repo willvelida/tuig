@@ -6,6 +6,7 @@ import {
   type ContractFinding,
 } from '../../engine/contract-check.js';
 import { CONTRACT_DIR } from '../../engine/contract.js';
+import { loadReceiptStore } from '../../engine/receipts.js';
 import { loadOracle } from '../../engine/oracle.js';
 import {
   isTrusted,
@@ -66,7 +67,12 @@ export function contractCheckCommand(cwd = process.cwd(), taskId?: string): Enve
         });
       }
     }
-    const data = checkContract(root, { checks, hiddenChecks, inputFindings });
+    const data = checkContract(root, {
+      checks,
+      hiddenChecks,
+      inputFindings,
+      receipts: loadReceiptStore(root),
+    });
     if (data.result === 'pass') return envelope(COMMAND, data, { status: 'ok' });
     if (data.result === 'not_applicable')
       return envelope(COMMAND, data, {

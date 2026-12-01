@@ -12,6 +12,15 @@ import {
   type ContractSources,
 } from './contract.js';
 import { entryNamed } from './exact-name.js';
+import { CLI_NAME } from '../cli/name.js';
+import {
+  answerHash,
+  requirementHash,
+  sameRepository,
+  type ReceiptDecision,
+  type ReceiptKind,
+  type ReceiptStore,
+} from './receipts.js';
 
 /**
  * Deterministic, read-only traceability gate over `.tuig/contract/` (ADR 0049).
@@ -30,6 +39,8 @@ export const FINDING_RULES = [
   'dangling_supersedes',
   'dangling_related',
   'dangling_decision',
+  'unreceipted_acceptance',
+  'unreceipted_answer',
 ] as const;
 export type FindingRule = (typeof FINDING_RULES)[number];
 export type ContractFinding = {
@@ -67,6 +78,12 @@ export type ContractCheckInputs = {
   inputFindings?: readonly ContractFinding[];
   /** When true, a missing contract is a finding instead of not-applicable. */
   required?: boolean;
+  /**
+   * Human receipts and the main repository's identity (ADR 0051). When given, every accepted
+   * requirement and answered question needs a matching receipt. The CLI verb and the
+   * final-validation hook always pass it.
+   */
+  receipts?: ReceiptStore | undefined;
 };
 
 export const MAX_FINDINGS = 100;
@@ -320,6 +337,66 @@ function linkFindings(
   return findings;
 }
 
+/**
+ * Why a receipt does not cover an item, or undefined when the latest receipt for this item in
+ * this repository records `decision` for exactly this content (ADR 0051).
+ */
+export function receiptProblem(
+  store: ReceiptStore,
+  kind: ReceiptKind,
+  id: string,
+  decision: ReceiptDecision,
+  sha256: string,
+): string | undefined {
+  if (store.problem !== undefined || store.identity === undefined)
+    return 'cannot be verified: ' + (store.problem ?? 'the repository identity is unknown');
+  const identity = store.identity;
+  const forItem = store.receipts.filter((receipt) => receipt.kind === kind && receipt.id === id);
+  const latest = forItem.filter((receipt) => sameRepository(receipt.repository, identity)).at(-1);
+  if (!latest)
+    return forItem.length
+      ? 'has human receipts only for a different repository'
+      : 'has no human receipt';
+  if (latest.decision !== decision) return 'latest human receipt records ' + latest.decision;
+  if (latest.sha256 !== sha256) return 'content changed after the human receipt';
+  return undefined;
+}
+
+function receiptFindings(contract: Contract, store: ReceiptStore): ContractFinding[] {
+  const findings: ContractFinding[] = [];
+  for (const requirement of contract.requirements) {
+    if (requirement.status !== 'accepted') continue;
+    const { id } = requirement;
+    const problem = receiptProblem(
+      store,
+      'requirement',
+      id,
+      'accepted',
+      requirementHash(requirement),
+    );
+    if (problem)
+      findings.push({
+        rule: 'unreceipted_acceptance',
+        file: CONTRACT_FILES.requirements,
+        id,
+        message: `accepted requirement ${problem}; a human must review it and run ${CLI_NAME} contract accept ${id}`,
+      });
+  }
+  for (const question of contract.openQuestions) {
+    if (question.status !== 'answered') continue;
+    const { id } = question;
+    const problem = receiptProblem(store, 'question', id, 'answered', answerHash(question));
+    if (problem)
+      findings.push({
+        rule: 'unreceipted_answer',
+        file: CONTRACT_FILES.openQuestions,
+        id,
+        message: `answered question ${problem}; a human must run ${CLI_NAME} contract answer ${id} <answer>`,
+      });
+  }
+  return findings;
+}
+
 /** Visible check names from `.tuig/checks.json`; an unusable file is a finding, never an empty list. */
 export function loadVisibleChecks(root: string): {
   checks: string[] | undefined;
@@ -377,6 +454,7 @@ export function checkContract(root: string, inputs: ContractCheckInputs): Contra
     ).length;
     counts.criteria = contract.acceptance.length;
     findings.push(...linkFindings(root, contract, loaded.sources, inputs));
+    if (inputs.receipts) findings.push(...receiptFindings(contract, inputs.receipts));
     return finish(findings, counts);
   } catch {
     findings.push({
@@ -391,13 +469,15 @@ export function checkContract(root: string, inputs: ContractCheckInputs): Contra
 /**
  * Final-validation hook (ADR 0049). Undefined means not applicable: neither the repository nor
  * the worktree has a contract. A contract in the repository but not the worktree fails closed.
+ * `receipts` must carry the main repository's identity, never the run worktree's (ADR 0051).
  */
 export function finalContractCheck(
   repository: string,
   worktree: string,
   checks: readonly string[],
   hiddenChecks: readonly string[],
+  receipts?: ReceiptStore,
 ): ContractCheckResult | undefined {
   if (!contractPresent(repository) && !contractPresent(worktree)) return undefined;
-  return checkContract(worktree, { checks, hiddenChecks, required: true });
+  return checkContract(worktree, { checks, hiddenChecks, required: true, receipts });
 }

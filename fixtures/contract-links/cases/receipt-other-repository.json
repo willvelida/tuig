@@ -1,0 +1,21 @@
+{
+  "id": "receipt-other-repository",
+  "description": "The receipts belong to a different repository identity.",
+  "receipts": { "identity": "other" },
+  "mutations": [],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "unreceipted_acceptance",
+      "file": "requirements.yaml",
+      "id": "REQ-001",
+      "message": "accepted requirement has human receipts only for a different repository; a human must review it and run tuig contract accept REQ-001"
+    },
+    {
+      "rule": "unreceipted_acceptance",
+      "file": "requirements.yaml",
+      "id": "REQ-002",
+      "message": "accepted requirement has human receipts only for a different repository; a human must review it and run tuig contract accept REQ-002"
+    }
+  ]
+}

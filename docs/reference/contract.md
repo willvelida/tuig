@@ -62,7 +62,8 @@ requirements:
 ```
 
 Only a human sets `accepted`. Agent-produced discovery output is always `proposed`, with its
-`source` and `confidence`. Step 4.3 adds enforcement; the loader validates only the format.
+`source` and `confidence`. `tuig contract check` enforces this with human receipts (see
+[Human receipts](#human-receipts)); the loader validates only the format.
 `statement` may use EARS wording. ADR 0009 requires it only for feature-sized work: when an
 accepted requirement has `size: feature`, `tuig contract check` requires EARS wording (see
 [Traceability gate](#traceability-gate)). A missing `size` means `small`.
@@ -210,6 +211,8 @@ treat it as untrusted data (`data.notice` says so).
 | `dangling_supersedes` | A `supersedes` entry names an ID that does not exist. |
 | `dangling_related` | An open question's `related` entry names an ID that does not exist. |
 | `dangling_decision` | A decision path does not name a regular file directly in `.tuig/decisions/`. |
+| `unreceipted_acceptance` | An `accepted` requirement has no matching human receipt (see [Human receipts](#human-receipts)). |
+| `unreceipted_answer` | An `answered` open question has no matching human receipt. |
 
 Malformed or unreadable input is always a finding, never an empty list. When a contract file is
 malformed, the link rules do not run, because there is nothing reliable to check.
@@ -247,3 +250,88 @@ checks the run loaded and the hidden-oracle names declared by the run's own task
 Otherwise the result is recorded as a `contract_check` event and as `contractCheck` in the run
 summary and envelope. A failing gate ends the run in `FAILED_VALIDATION` with
 `TUIG_E_CONTRACT_CHECK`.
+
+## Human receipts
+
+A `status: accepted` value in a file cannot show who wrote it. Human decisions are therefore
+recorded as receipts in user-level state, outside the repository (ADR 0051). Only these
+human-only verbs write receipts. They are never agent tools.
+
+| Verb | Contract change | Receipt |
+|---|---|---|
+| `tuig contract accept <REQ-id>` | Sets `status: accepted` in `requirements.yaml` | `requirement`, `accepted` |
+| `tuig contract reject <REQ-id>` | Sets `status: rejected` in `requirements.yaml` | `requirement`, `rejected` |
+| `tuig contract answer <OQ-id> <answer>` | Sets `status: answered` and `answer` in `open-questions.yaml` | `question`, `answered` |
+| `tuig gate approve <G1-G4>` | None | `gate`, `approved` |
+
+`tuig gate status` is read-only. It reports each gate (G1 scope, G2 ambiguity resolved, G3 plan
+approved, G4 result review) as `approved`, `stale` (the contract changed after the approval) or
+`missing`, with a `next_action` while any gate is not approved.
+
+Each verb needs a trusted repository and a valid contract, and needs a person:
+
+- At a terminal (stdin and stderr are terminals), the verb shows the repository path and root
+  commits, the action, and the exact content the receipt binds as JSON string literals (control
+  and bidirectional characters escaped), then asks for `y`. Any other answer writes nothing
+  (`TUIG_E_HUMAN_DECLINED`). If the contract changes before you confirm, nothing is written
+  (`TUIG_E_CONTRACT_CHANGED`).
+- In automation, set `TUIG_HUMAN_CI=1` (exactly `1`) after reviewing the contract. The receipt
+  records `via: "TUIG_HUMAN_CI"` instead of `via: "interactive"`. `TUIG_TRUST_CI` does not count.
+
+Otherwise the verb refuses with `TUIG_E_HUMAN_REQUIRED`. An agent must ask the human instead.
+Agent tools and sandboxed commands never receive `TUIG_HUMAN_CI` or `TUIG_TRUST_CI`, even if
+`policy.passEnv` lists them.
+
+A malformed contract, an unknown ID (`TUIG_E_CONTRACT_ITEM`), an invalid answer (1 to 4000
+characters) or an unusable receipt store (`TUIG_E_RECEIPT`) fails before anything is written.
+The verb writes the receipt first, then the contract edit, then one `progress.log` event:
+
+```text
+2026-12-02T01:02:03.456Z human:owner decision human-receipt accepted REQ-001 sha256=<64 hex> via=interactive receipt=<uuid>
+```
+
+Edits keep comments, key order, scalar styles and every other item. Line endings become LF.
+Provenance fields are kept as written. The deciding human is the receipt's `author` and the
+event's actor (`human:<local account name>`). No verb sets `passes`.
+
+Receipts are stored in `$XDG_CONFIG_HOME/tuig/receipts.json` (default
+`~/.config/tuig/receipts.json`) with mode 0600, next to `trusted.json`:
+
+```json
+{
+  "schema_version": 1,
+  "receipts": [
+    {
+      "receipt": "6f1c2d1e-8a59-4f57-9a0c-0d6b0f5d9b1e",
+      "kind": "requirement",
+      "id": "REQ-001",
+      "decision": "accepted",
+      "sha256": "<64 hex>",
+      "repository": { "path": "/home/owner/src/invoices", "rootCommits": ["<commit>"] },
+      "author": "human:owner",
+      "via": "interactive",
+      "at": "2026-12-02T01:02:03.456Z"
+    }
+  ]
+}
+```
+
+A receipt matches when its `repository` equals the repository's canonical path and full set of
+root commits, and its `sha256` equals the current content hash. Only the latest receipt for an
+item in that repository counts, so a later `reject` cancels an earlier `accept`. Hashes are sha256
+over canonical JSON (sorted keys):
+
+- A requirement binds every field except `status`, `source`, `as_of`, `author` and
+  `confidence`: `id`, `title`, `statement`, and `size`, `rationale`, `supersedes` and
+  `decisions` when present. Editing any of these invalidates the receipt. Editing provenance
+  does not.
+- An answer binds `id`, `question`, `answer`, and `related` and `supersedes` when present.
+- A gate binds the gate ID and the whole contract except `passes`, `agent_claims` and
+  `progress.log`.
+
+In `tuig contract check` and in final validation, every `accepted` requirement and `answered`
+question needs a matching receipt. A missing receipt, one for another repository or path, one
+for other content, a latest receipt that rejects, or an unreadable store is a finding. Rejected
+and proposed requirements, and open and withdrawn questions, need none. Final validation uses
+the main repository's identity, not the run worktree's. Receipts are per path: a new clone needs
+its own human decisions.
