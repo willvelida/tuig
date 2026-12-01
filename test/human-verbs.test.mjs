@@ -30,7 +30,8 @@ import {
   requirementHash,
 } from '../dist/engine/receipts.js';
 import { gateApproved, literal } from '../dist/engine/human-verbs.js';
-import { humanOptIn, humanVerbCommand } from '../dist/cli/commands/human.js';
+import { gateStatusCommand, humanOptIn, humanVerbCommand } from '../dist/cli/commands/human.js';
+import { contractCheckCommand } from '../dist/cli/commands/contract.js';
 import { HUMAN_OPT_IN_ENV, withoutHumanOptIns } from '../dist/engine/human-env.js';
 import { minimalEnv, runProcess } from '../dist/runner/tools/run.js';
 import { search, searchEnv } from '../dist/runner/tools/search.js';
@@ -167,7 +168,27 @@ function humanRepo(t, name = 'repo') {
     assert.ok(envelopeCheck(value), JSON.stringify(envelopeCheck.errors));
     return { ...value, exitCode: r.status, stderr: r.stderr };
   };
-  const human = (args) => cli(args, { TUIG_HUMAN_CI: '1' });
+  // In-process calls of the same command functions, with the non-interactive opt-in.
+  const human = async ([verb, operation, id, answer]) => {
+    const request =
+      verb === 'gate'
+        ? { verb: 'approve', gate: id }
+        : operation === 'answer'
+          ? { verb: 'answer', id, answer }
+          : { verb: operation, id };
+    const value = await humanVerbCommand(request, {
+      cwd: repo,
+      env: { ...env, TUIG_HUMAN_CI: '1' },
+    });
+    assert.ok(envelopeCheck(value), JSON.stringify(envelopeCheck.errors));
+    return value;
+  };
+  const checked = (value) => {
+    assert.ok(envelopeCheck(value), JSON.stringify(envelopeCheck.errors));
+    return value;
+  };
+  const check = () => checked(contractCheckCommand(repo));
+  const status = () => checked(gateStatusCommand(repo));
   const file = (name) => join(contract, name);
   const read = (name) => readFileSync(file(name), 'utf8');
   const edit = (name, search, replace) => {
@@ -178,7 +199,21 @@ function humanRepo(t, name = 'repo') {
   const snapshot = () =>
     Object.fromEntries(readdirSync(contract).map((entry) => [entry, read(entry)]));
   const receipts = () => readReceipts(join(state, 'tuig', 'receipts.json'));
-  return { dir, repo, state, contract, cli, human, read, edit, snapshot, receipts, env };
+  return {
+    dir,
+    repo,
+    state,
+    contract,
+    cli,
+    human,
+    check,
+    status,
+    read,
+    edit,
+    snapshot,
+    receipts,
+    env,
+  };
 }
 
 const fakeTerminal = (answer, onQuestion) => {
@@ -194,7 +229,7 @@ const fakeTerminal = (answer, onQuestion) => {
   };
 };
 
-test('AC1: an agent-written accepted with no receipt fails the gate', (t) => {
+test('AC1: an agent-written accepted with no receipt fails the gate', async (t) => {
   const h = humanRepo(t);
   // The agent writes accepted directly into requirements.yaml.
   h.edit('requirements.yaml', 'status: proposed # agent discovery', 'status: accepted');
@@ -213,16 +248,16 @@ test('AC1: an agent-written accepted with no receipt fails the gate', (t) => {
     },
   ]);
   // A human acceptance writes the receipt, and the same status then passes.
-  assert.equal(h.human(['contract', 'accept', 'REQ-001']).status, 'ok');
-  const pass = h.cli(['contract', 'check']);
+  assert.equal((await h.human(['contract', 'accept', 'REQ-001'])).status, 'ok');
+  const pass = h.check();
   assert.equal(pass.status, 'ok', JSON.stringify(pass));
   assert.equal(pass.data.result, 'pass');
 });
 
-test("AC2: editing a requirement's text invalidates its receipt", (t) => {
+test("AC2: editing a requirement's text invalidates its receipt", async (t) => {
   const h = humanRepo(t);
-  assert.equal(h.human(['contract', 'accept', 'REQ-001']).status, 'ok');
-  assert.equal(h.cli(['contract', 'check']).data.result, 'pass');
+  assert.equal((await h.human(['contract', 'accept', 'REQ-001'])).status, 'ok');
+  assert.equal(h.check().data.result, 'pass');
   const changed =
     'accepted requirement content changed after the human receipt; a human must review it and run tuig contract accept REQ-001';
   for (const [search, replace] of [
@@ -233,7 +268,7 @@ test("AC2: editing a requirement's text invalidates its receipt", (t) => {
   ]) {
     const before = h.read('requirements.yaml');
     h.edit('requirements.yaml', search, replace);
-    const result = h.cli(['contract', 'check']);
+    const result = h.check();
     assert.equal(result.status, 'error', search);
     assert.deepEqual(
       result.data.findings.map((finding) => [finding.rule, finding.id, finding.message]),
@@ -241,20 +276,20 @@ test("AC2: editing a requirement's text invalidates its receipt", (t) => {
       search,
     );
     writeFileSync(join(h.contract, 'requirements.yaml'), before);
-    assert.equal(h.cli(['contract', 'check']).data.result, 'pass', 'restored ' + search);
+    assert.equal(h.check().data.result, 'pass', 'restored ' + search);
   }
   // Provenance is not bound: it records origin, not the agreed content (ADR 0051).
   h.edit('requirements.yaml', 'confidence: medium', 'confidence: high');
   h.edit('requirements.yaml', 'source: agent discovery of src/export.ts', 'source: owner');
-  assert.equal(h.cli(['contract', 'check']).data.result, 'pass');
+  assert.equal(h.check().data.result, 'pass');
   // Re-accepting the edited text restores the gate.
   h.edit('requirements.yaml', 'return CSV.', 'return CSV files.');
-  assert.equal(h.cli(['contract', 'check']).status, 'error');
-  assert.equal(h.human(['contract', 'accept', 'REQ-001']).status, 'ok');
-  assert.equal(h.cli(['contract', 'check']).data.result, 'pass');
+  assert.equal(h.check().status, 'error');
+  assert.equal((await h.human(['contract', 'accept', 'REQ-001'])).status, 'ok');
+  assert.equal(h.check().data.result, 'pass');
 });
 
-test('AC3: non-interactive use (CI) refuses without exactly TUIG_HUMAN_CI=1', (t) => {
+test('AC3: non-interactive use (CI) refuses without exactly TUIG_HUMAN_CI=1', async (t) => {
   const h = humanRepo(t);
   const before = h.snapshot();
   const verbs = [
@@ -322,7 +357,7 @@ test('AC3: without a terminal the in-process verb refuses before reading anythin
   assert.equal(existsSync(join(h.state, 'tuig', 'receipts.json')), false);
 });
 
-test('AC4: each human verb records an event', (t) => {
+test('AC4: each human verb records an event', async (t) => {
   const h = humanRepo(t);
   const steps = [
     [['contract', 'accept', 'REQ-001'], 'accepted', 'REQ-001'],
@@ -334,7 +369,8 @@ test('AC4: each human verb records an event', (t) => {
     [['gate', 'approve', 'G4'], 'approved', 'G4'],
   ];
   for (const [index, [args, decision, id]] of steps.entries()) {
-    const r = h.human(args);
+    // Through the real CLI, so each verb's argv wiring is covered.
+    const r = h.cli(args, { TUIG_HUMAN_CI: '1' });
     assert.equal(r.status, 'ok', JSON.stringify(r));
     assert.equal(r.command, args.slice(0, 2).join(' '));
     // The event: one new progress.log line in the defined format.
@@ -441,10 +477,10 @@ test('interactive: a contract change while waiting for confirmation writes nothi
   assert.equal(h.read('progress.log'), '');
 });
 
-test('receipts for a different repository identity are rejected', (t) => {
+test('receipts for a different repository identity are rejected', async (t) => {
   const h = humanRepo(t);
-  assert.equal(h.human(['contract', 'accept', 'REQ-001']).status, 'ok');
-  assert.equal(h.cli(['contract', 'check']).data.result, 'pass');
+  assert.equal((await h.human(['contract', 'accept', 'REQ-001'])).status, 'ok');
+  assert.equal(h.check().data.result, 'pass');
   // A copy has the same root commit and identical contract text, but a different path.
   const copy = join(h.dir, 'copy');
   cpSync(h.repo, copy, { recursive: true });
@@ -472,37 +508,34 @@ test('receipts for a different repository identity are rejected', (t) => {
     repository: { ...receipt.repository, rootCommits: ['f'.repeat(40)] },
   }));
   writeFileSync(file, JSON.stringify({ schema_version: 1, receipts }));
-  assert.match(
-    h.cli(['contract', 'check']).data.findings[0].message,
-    /only for a different repository/,
-  );
+  assert.match(h.check().data.findings[0].message, /only for a different repository/);
 });
 
-test('reject writes a receipt and event; a later rejection outranks an earlier acceptance', (t) => {
+test('reject writes a receipt and event; a later rejection outranks an earlier acceptance', async (t) => {
   const h = humanRepo(t);
-  assert.equal(h.human(['contract', 'accept', 'REQ-001']).status, 'ok');
-  const r = h.human(['contract', 'reject', 'REQ-001']);
+  assert.equal((await h.human(['contract', 'accept', 'REQ-001'])).status, 'ok');
+  const r = await h.human(['contract', 'reject', 'REQ-001']);
   assert.equal(r.status, 'ok');
   assert.equal(r.data.changedFile, '.tuig/contract/requirements.yaml');
   assert.match(h.read('requirements.yaml'), /status: rejected # agent discovery/);
   // Rejected status needs no receipt for the gate.
-  assert.equal(h.cli(['contract', 'check']).data.result, 'pass');
+  assert.equal(h.check().data.result, 'pass');
   // The agent flips it back to accepted: the earlier accept receipt no longer counts.
   h.edit('requirements.yaml', 'status: rejected', 'status: accepted');
   assert.equal(
-    h.cli(['contract', 'check']).data.findings[0].message,
+    h.check().data.findings[0].message,
     'accepted requirement latest human receipt records rejected; a human must review it and run tuig contract accept REQ-001',
   );
   // Accepting an already accepted item re-affirms it without editing the file.
-  const again = h.human(['contract', 'accept', 'REQ-001']);
+  const again = await h.human(['contract', 'accept', 'REQ-001']);
   assert.equal(again.data.changedFile, null);
-  assert.equal(h.cli(['contract', 'check']).data.result, 'pass');
+  assert.equal(h.check().data.result, 'pass');
 });
 
-test('answer records the answer; an agent-written or edited answer fails the gate', (t) => {
+test('answer records the answer; an agent-written or edited answer fails the gate', async (t) => {
   const h = humanRepo(t);
   h.edit('open-questions.yaml', 'status: open', 'status: answered\n    answer: Agent guess.');
-  const agent = h.cli(['contract', 'check']);
+  const agent = h.check();
   assert.deepEqual(agent.data.findings, [
     {
       rule: 'unreceipted_answer',
@@ -512,22 +545,22 @@ test('answer records the answer; an agent-written or edited answer fails the gat
         'answered question has no human receipt; a human must run tuig contract answer OQ-001 <answer>',
     },
   ]);
-  const r = h.human(['contract', 'answer', 'OQ-001', 'UTC: "quoted" # not a comment']);
+  const r = await h.human(['contract', 'answer', 'OQ-001', 'UTC: "quoted" # not a comment']);
   assert.equal(r.status, 'ok', JSON.stringify(r));
   const question = loadContract(h.repo).openQuestions[0];
   assert.equal(question.answer, 'UTC: "quoted" # not a comment');
   assert.equal(r.data.receipt.sha256, answerHash(question));
-  assert.equal(h.cli(['contract', 'check']).data.result, 'pass');
+  assert.equal(h.check().data.result, 'pass');
   assert.match(h.read('open-questions.yaml'), /# Raised during discovery\./);
   // Editing the answer or the question text afterwards invalidates the receipt.
   h.edit('open-questions.yaml', '# not a comment', '# edited');
-  assert.match(h.cli(['contract', 'check']).data.findings[0].message, /content changed/);
+  assert.match(h.check().data.findings[0].message, /content changed/);
 });
 
-test('gate approve and gate status: missing, approved, stale; status is read-only', (t) => {
+test('gate approve and gate status: missing, approved, stale; status is read-only', async (t) => {
   const h = humanRepo(t);
   const before = h.snapshot();
-  const status = h.cli(['gate', 'status']);
+  const status = h.status();
   assert.equal(status.status, 'ok');
   assert.deepEqual(
     status.data.gates.map((gate) => [gate.gate, gate.name, gate.status]),
@@ -540,10 +573,10 @@ test('gate approve and gate status: missing, approved, stale; status is read-onl
   );
   assert.match(status.next_action, /Not approved: G1, G2, G3, G4/);
   assert.deepEqual(h.snapshot(), before);
-  const approve = h.human(['gate', 'approve', 'G2']);
+  const approve = await h.human(['gate', 'approve', 'G2']);
   assert.equal(approve.status, 'ok');
   assert.equal(approve.data.changedFile, null);
-  const approved = h.cli(['gate', 'status']).data.gates.find((gate) => gate.gate === 'G2');
+  const approved = h.status().data.gates.find((gate) => gate.gate === 'G2');
   assert.equal(approved.status, 'approved');
   assert.equal(approved.approval.via, 'TUIG_HUMAN_CI');
   assert.equal(approved.sha256, approve.data.receipt.sha256);
@@ -552,21 +585,21 @@ test('gate approve and gate status: missing, approved, stale; status is read-onl
   assert.equal(gateApproved(h.repo, 'G1', store), false);
   // Progress events do not change what a gate covers; any contract change does.
   h.edit('assumptions.yaml', 'assumptions: []', 'assumptions: [] # reviewed');
-  assert.equal(h.cli(['gate', 'status']).data.gates[1].status, 'approved');
+  assert.equal(h.status().data.gates[1].status, 'approved');
   h.edit('acceptance.json', 'Export works.', 'Export works well.');
-  assert.equal(h.cli(['gate', 'status']).data.gates[1].status, 'stale');
+  assert.equal(h.status().data.gates[1].status, 'stale');
   assert.equal(
     gateApproved(h.repo, 'G2', loadReceiptStore(h.repo, receiptFile({ XDG_CONFIG_HOME: h.state }))),
     false,
   );
   for (const gate of ['G5', 'g1', 'G0', 'scope']) {
-    const bad = h.human(['gate', 'approve', gate]);
+    const bad = await h.human(['gate', 'approve', gate]);
     assert.equal(bad.error.code, 'TUIG_E_USAGE', gate);
   }
   assert.equal(h.cli(['gate', 'status', 'extra']).error.code, 'TUIG_E_USAGE');
 });
 
-test('verbs fail closed on an invalid contract, unknown IDs, bad answers and untrusted repositories', (t) => {
+test('verbs fail closed on an invalid contract, unknown IDs, bad answers and untrusted repositories', async (t) => {
   const h = humanRepo(t);
   writeFileSync(join(h.contract, 'acceptance.json'), '{');
   const before = h.snapshot();
@@ -575,36 +608,42 @@ test('verbs fail closed on an invalid contract, unknown IDs, bad answers and unt
     ['contract', 'answer', 'OQ-001', 'UTC.'],
     ['gate', 'approve', 'G1'],
   ]) {
-    const r = h.human(args);
+    const r = await h.human(args);
     assert.equal(r.status, 'error');
     assert.equal(r.error.code, 'TUIG_E_CONTRACT');
     assert.match(r.error.message, /acceptance\.json/);
   }
-  assert.equal(h.cli(['gate', 'status']).error.code, 'TUIG_E_CONTRACT');
+  assert.equal(h.status().error.code, 'TUIG_E_CONTRACT');
   assert.deepEqual(h.snapshot(), before);
   writeFileSync(join(h.contract, 'acceptance.json'), ACCEPTANCE);
-  assert.equal(h.human(['contract', 'accept', 'REQ-999']).error.code, 'TUIG_E_CONTRACT_ITEM');
-  assert.equal(h.human(['contract', 'accept', 'OQ-001']).error.code, 'TUIG_E_USAGE');
-  assert.equal(h.human(['contract', 'answer', 'OQ-001', '   ']).error.code, 'TUIG_E_USAGE');
   assert.equal(
-    h.human(['contract', 'answer', 'OQ-001', 'x'.repeat(4001)]).error.code,
+    (await h.human(['contract', 'accept', 'REQ-999'])).error.code,
+    'TUIG_E_CONTRACT_ITEM',
+  );
+  assert.equal((await h.human(['contract', 'accept', 'OQ-001'])).error.code, 'TUIG_E_USAGE');
+  assert.equal((await h.human(['contract', 'answer', 'OQ-001', '   '])).error.code, 'TUIG_E_USAGE');
+  assert.equal(
+    (await h.human(['contract', 'answer', 'OQ-001', 'x'.repeat(4001)])).error.code,
     'TUIG_E_USAGE',
   );
-  assert.equal(h.human(['contract', 'accept']).error.code, 'TUIG_E_USAGE');
-  assert.equal(h.human(['contract', 'answer', 'OQ-001']).error.code, 'TUIG_E_USAGE');
+  assert.equal(h.cli(['contract', 'accept'], { TUIG_HUMAN_CI: '1' }).error.code, 'TUIG_E_USAGE');
+  assert.equal(
+    h.cli(['contract', 'answer', 'OQ-001'], { TUIG_HUMAN_CI: '1' }).error.code,
+    'TUIG_E_USAGE',
+  );
   assert.equal(existsSync(join(h.state, 'tuig', 'receipts.json')), false);
   rmSync(join(h.state, 'tuig', 'trusted.json'));
-  const untrusted = h.human(['contract', 'accept', 'REQ-001']);
+  const untrusted = await h.human(['contract', 'accept', 'REQ-001']);
   assert.equal(untrusted.status, 'unconfigured');
   assert.equal(untrusted.error.code, 'TUIG_E_UNTRUSTED');
 });
 
-test('receipt state: user-level, preserved, and fails closed when unusable', (t) => {
+test('receipt state: user-level, preserved, and fails closed when unusable', async (t) => {
   const h = humanRepo(t);
   const file = join(h.state, 'tuig', 'receipts.json');
   assert.equal(receiptFile({ XDG_CONFIG_HOME: h.state }), file);
-  assert.equal(h.human(['contract', 'accept', 'REQ-001']).status, 'ok');
-  assert.equal(h.human(['contract', 'accept', 'REQ-002']).status, 'ok');
+  assert.equal((await h.human(['contract', 'accept', 'REQ-001'])).status, 'ok');
+  assert.equal((await h.human(['contract', 'accept', 'REQ-002'])).status, 'ok');
   const [first, second] = h.receipts();
   assert.equal(first.id, 'REQ-001');
   assert.equal(second.id, 'REQ-002');
@@ -619,32 +658,36 @@ test('receipt state: user-level, preserved, and fails closed when unusable', (t)
   for (const bad of ['{', '{"schema_version":1,"receipts":[{"kind":"requirement"}]}']) {
     writeFileSync(file, bad);
     const before = h.snapshot();
-    const verb = h.human(['contract', 'reject', 'REQ-001']);
+    const verb = await h.human(['contract', 'reject', 'REQ-001']);
     assert.equal(verb.status, 'error');
     assert.equal(verb.error.code, 'TUIG_E_RECEIPT');
     assert.equal(verb.next_action, verb.error.fix);
     assert.deepEqual(h.snapshot(), before);
-    const gate = h.cli(['contract', 'check']);
+    const gate = h.check();
     assert.deepEqual(gate.data.byRule, { unreceipted_acceptance: 2 });
     assert.match(gate.data.findings[0].message, /cannot be verified/);
-    assert.equal(h.cli(['gate', 'status']).error.code, 'TUIG_E_RECEIPT');
+    assert.equal(h.status().error.code, 'TUIG_E_RECEIPT');
   }
 });
 
-test('receipt state: a symlinked store is refused', { skip: process.platform === 'win32' }, (t) => {
-  const h = humanRepo(t);
-  const file = join(h.state, 'tuig', 'receipts.json');
-  const target = join(h.dir, 'elsewhere.json');
-  writeFileSync(target, JSON.stringify({ schema_version: 1, receipts: [] }));
-  symlinkSync(target, file);
-  assert.equal(h.human(['contract', 'accept', 'REQ-001']).error.code, 'TUIG_E_RECEIPT');
-  assert.equal(readFileSync(target, 'utf8'), JSON.stringify({ schema_version: 1, receipts: [] }));
-});
+test(
+  'receipt state: a symlinked store is refused',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const h = humanRepo(t);
+    const file = join(h.state, 'tuig', 'receipts.json');
+    const target = join(h.dir, 'elsewhere.json');
+    writeFileSync(target, JSON.stringify({ schema_version: 1, receipts: [] }));
+    symlinkSync(target, file);
+    assert.equal((await h.human(['contract', 'accept', 'REQ-001'])).error.code, 'TUIG_E_RECEIPT');
+    assert.equal(readFileSync(target, 'utf8'), JSON.stringify({ schema_version: 1, receipts: [] }));
+  },
+);
 
-test('edits keep comments, key order and other items byte for byte', (t) => {
+test('edits keep comments, key order and other items byte for byte', async (t) => {
   const h = humanRepo(t);
   const requirements = h.read('requirements.yaml');
-  h.human(['contract', 'accept', 'REQ-001']);
+  await h.human(['contract', 'accept', 'REQ-001']);
   assert.equal(
     h.read('requirements.yaml'),
     requirements.replace(
@@ -653,7 +696,7 @@ test('edits keep comments, key order and other items byte for byte', (t) => {
     ),
   );
   const questions = h.read('open-questions.yaml');
-  h.human(['contract', 'answer', 'OQ-001', 'UTC.']);
+  await h.human(['contract', 'answer', 'OQ-001', 'UTC.']);
   assert.equal(
     h.read('open-questions.yaml'),
     questions

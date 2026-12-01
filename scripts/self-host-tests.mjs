@@ -28,6 +28,8 @@ const WEIGHTS = {
   'doctor.test.mjs': 9,
   'fixtures.test.mjs': 4,
   'hardening.test.mjs': 8,
+  // Step 4.3: measured 13.4 s and 16.2 s wall on two unconfined WSL passes.
+  'human-verbs.test.mjs': 16,
   'init.test.mjs': 9,
   'oracle-final-review.test.mjs': 10,
   'oracle-native-fixtures.test.mjs': 4,
