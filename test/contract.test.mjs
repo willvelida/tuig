@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import {
+  chmodSync,
   mkdtempSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -269,3 +272,102 @@ test('contract loader source stays pure', () => {
   const source = read('src/engine/contract.ts');
   assert.doesNotMatch(source, /child_process|fetch\(|writeFile|appendFile|mkdir|rmSync|unlink/);
 });
+
+const writeContract = (dir) => {
+  mkdirSync(dir, { recursive: true });
+  for (const [key, value] of Object.entries(validSources()))
+    writeFileSync(join(dir, CONTRACT_FILES[key]), value);
+};
+// Directory links use junctions on Windows (no privilege needed); the type is ignored elsewhere.
+const trySymlink = (t, target, path, type) => {
+  try {
+    symlinkSync(target, path, type);
+    return true;
+  } catch (error) {
+    if (!['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) throw error;
+    t.skip(`OS refused to create a symlink (${error.code})`);
+    return false;
+  }
+};
+const withRoots = (fn) => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'tuig-contract-link-')));
+  try {
+    const root = join(base, 'repo');
+    const outside = join(base, 'outside');
+    mkdirSync(root);
+    mkdirSync(outside);
+    fn(root, outside);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+};
+
+test('loadContract rejects a symlinked .tuig directory', (t) =>
+  withRoots((root, outside) => {
+    writeContract(join(outside, 'contract'));
+    if (!trySymlink(t, outside, join(root, '.tuig'), 'junction')) return;
+    assertContractError(() => loadContract(root), '.tuig', 'symlinked .tuig');
+  }));
+
+test('loadContract rejects a symlinked contract directory', (t) =>
+  withRoots((root, outside) => {
+    writeContract(outside);
+    mkdirSync(join(root, '.tuig'));
+    if (!trySymlink(t, outside, join(root, '.tuig', 'contract'), 'junction')) return;
+    assertContractError(() => loadContract(root), '.tuig/contract', 'symlinked contract');
+  }));
+
+test('loadContract rejects a symlinked contract file', (t) =>
+  withRoots((root, outside) => {
+    const dir = join(root, '.tuig', 'contract');
+    writeContract(dir);
+    writeFileSync(join(outside, 'brief.md'), read(join(data, 'valid', 'brief.md')));
+    rmSync(join(dir, 'brief.md'));
+    if (!trySymlink(t, join(outside, 'brief.md'), join(dir, 'brief.md'), 'file')) return;
+    assertContractError(() => loadContract(root), 'brief.md', 'symlinked brief.md');
+  }));
+
+test('loadContract codes an unreadable contract file', (t) => {
+  if (process.platform === 'win32') return t.skip('chmod cannot make a file unreadable on Windows');
+  if (process.getuid?.() === 0) return t.skip('root can read files regardless of mode');
+  withRoots((root) => {
+    const dir = join(root, '.tuig', 'contract');
+    writeContract(dir);
+    chmodSync(join(dir, 'requirements.yaml'), 0o000);
+    try {
+      assertContractError(() => loadContract(root), 'requirements.yaml', 'unreadable');
+      assert.throws(
+        () => loadContract(root),
+        (error) => {
+          assert.match(error.message, /requirements\.yaml: could not be read \(EACCES\)/);
+          return true;
+        },
+      );
+    } finally {
+      chmodSync(join(dir, 'requirements.yaml'), 0o600);
+    }
+  });
+});
+
+test('loadContract codes a file that disappears between inspection and read', () =>
+  withRoots((root) => {
+    const dir = join(root, '.tuig', 'contract');
+    writeContract(dir);
+    const secret = 'SECRET-CONTENT-MARKER';
+    const reader = (path) => {
+      if (path.endsWith('acceptance.json')) {
+        throw Object.assign(new Error(`ENOENT: ${secret} ${path}`), { code: 'ENOENT' });
+      }
+      return readFileSync(path, 'utf8');
+    };
+    assertContractError(() => loadContract(root, reader), 'acceptance.json', 'vanished');
+    assert.throws(
+      () => loadContract(root, reader),
+      (error) => {
+        assert.match(error.message, /acceptance\.json: could not be read \(ENOENT\)/);
+        assert.doesNotMatch(error.message, new RegExp(secret));
+        assert.doesNotMatch(error.message, /Invoice export/);
+        return true;
+      },
+    );
+  }));

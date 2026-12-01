@@ -1,5 +1,5 @@
-import { lstatSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, join, relative } from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
 import { parseDocument } from 'yaml';
 import { codedError } from '../cli/errors.js';
@@ -313,30 +313,73 @@ export function parseContract(sources: ContractSources): Contract {
   return contract as Contract;
 }
 
-/** Reads `.tuig/contract/` under root without writing, spawning or network access. */
-export function loadContract(root: string): Contract {
-  const dir = join(root, CONTRACT_DIR);
-  let isDir = false;
+export type ContractFileReader = (path: string) => string;
+const readUtf8: ContractFileReader = (path) => readFileSync(path, 'utf8');
+const SYMLINK = 'must not be a symlink';
+const failureCode = (error: unknown) => {
+  const code = (error as { code?: unknown })?.code;
+  return typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? ` (${code})` : '';
+};
+const lstatOrUndefined = (path: string) => {
   try {
-    isDir = lstatSync(dir).isDirectory();
+    return lstatSync(path);
   } catch {
-    isDir = false;
+    return undefined;
   }
-  if (!isDir) throw codedError('TUIG_E_CONTRACT_MISSING');
+};
+const isInside = (parent: string, child: string) => {
+  const rel = relative(parent, child);
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+};
+
+/**
+ * Reads `.tuig/contract/` under root without writing, spawning or network access.
+ * Symlinked `.tuig`, `.tuig/contract` or contract files are rejected so nothing outside root is read.
+ * `readFile` is an internal seam for tests; callers should omit it.
+ */
+export function loadContract(root: string, readFile: ContractFileReader = readUtf8): Contract {
+  let realRoot: string;
+  try {
+    realRoot = realpathSync(root);
+  } catch {
+    throw codedError('TUIG_E_CONTRACT_MISSING');
+  }
+  const segments = CONTRACT_DIR.split('/');
+  let dir = realRoot;
+  for (const [index, segment] of segments.entries()) {
+    dir = join(dir, segment);
+    const stat = lstatOrUndefined(dir);
+    const label = segments.slice(0, index + 1).join('/');
+    if (stat?.isSymbolicLink()) throw contractError([{ file: label, message: SYMLINK }]);
+    if (!stat?.isDirectory()) throw codedError('TUIG_E_CONTRACT_MISSING');
+  }
+  let realDir: string | undefined;
+  try {
+    realDir = realpathSync(dir);
+  } catch (error) {
+    throw contractError([
+      { file: CONTRACT_DIR, message: 'could not be resolved' + failureCode(error) },
+    ]);
+  }
+  if (!isInside(realRoot, realDir))
+    throw contractError([{ file: CONTRACT_DIR, message: 'must be inside the repository root' }]);
   const sources: Partial<ContractSources> = {};
   const issues: ContractIssue[] = [];
   for (const [key, name] of Object.entries(CONTRACT_FILES) as [ContractFileKey, string][]) {
-    const path = join(dir, name);
-    let stat;
-    try {
-      stat = lstatSync(path);
-    } catch {
-      continue;
-    }
-    if (!stat.isFile()) issues.push({ file: name, message: 'must be a regular file' });
+    const path = join(realDir, name);
+    const stat = lstatOrUndefined(path);
+    if (!stat) continue;
+    if (stat.isSymbolicLink()) issues.push({ file: name, message: SYMLINK });
+    else if (!stat.isFile()) issues.push({ file: name, message: 'must be a regular file' });
     else if (stat.size > MAX_CONTRACT_FILE_BYTES)
       issues.push({ file: name, message: 'exceeds 1 MiB' });
-    else sources[key] = readFileSync(path, 'utf8');
+    else {
+      try {
+        sources[key] = readFile(path);
+      } catch (error) {
+        issues.push({ file: name, message: 'could not be read' + failureCode(error) });
+      }
+    }
   }
   try {
     return parseContract(sources as ContractSources);

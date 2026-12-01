@@ -17,6 +17,8 @@ A repository with no `.tuig/contract/` directory fails with `TUIG_E_CONTRACT_MIS
 
 All six files are required, each must be a regular file (not a symlink or directory) of at most
 1 MiB, and each file is UTF-8. CRLF line endings and a leading byte order mark are accepted.
+`.tuig` and `.tuig/contract` must be real directories inside the repository, not symlinks, and a
+file that cannot be read fails with `TUIG_E_CONTRACT` naming the file.
 
 ## YAML rules
 
