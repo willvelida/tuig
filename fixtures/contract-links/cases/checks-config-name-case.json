@@ -1,0 +1,19 @@
+{
+  "id": "checks-config-name-case",
+  "description": ".tuig/checks.json is named with different letter case; it is not loaded on any platform and fails closed.",
+  "mutations": [
+    {
+      "op": "rename",
+      "file": ".tuig/checks.json",
+      "to": ".tuig/Checks.json"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "checks_invalid",
+      "file": ".tuig/checks.json",
+      "message": "must be named exactly .tuig/checks.json (names are case-sensitive)"
+    }
+  ]
+}

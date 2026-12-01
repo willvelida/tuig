@@ -51,6 +51,9 @@ repository-relative with forward slashes, and nothing depends on the clock, loca
 paths. Names of `.tuig`, `.tuig/contract`, each contract file, `.tuig/decisions` and decision
 records are matched against the real directory entries, so they are case-sensitive even on
 case-insensitive file systems and a wrong-case name fails the same way on every platform.
+The shared `.tuig/checks.json` loader used by the gate, `tuig checks` and `tuig run` matches
+`.tuig` and `checks.json` the same way: a wrong-case name is `TUIG_E_CONFIG` for `tuig checks`
+and `tuig run`, and a `checks_invalid` finding for the gate, on every platform.
 At most 100 findings are listed, each text is limited to 300 characters with control
 characters replaced, and `notice` marks finding text as untrusted data.
 

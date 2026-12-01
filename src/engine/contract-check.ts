@@ -1,17 +1,17 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadChecks } from '../checks/config.js';
+import { CHECKS_FILE, CHECKS_NAME_MISMATCH, loadChecks } from '../checks/config.js';
 import {
   CONTRACT_DIR,
   CONTRACT_FILES,
   DECISIONS_DIR,
-  entryNamed,
   readContract,
   type Contract,
   type ContractFileKey,
   type ContractIssue,
   type ContractSources,
 } from './contract.js';
+import { entryNamed } from './exact-name.js';
 
 /**
  * Deterministic, read-only traceability gate over `.tuig/contract/` (ADR 0049).
@@ -327,14 +327,17 @@ export function loadVisibleChecks(root: string): {
 } {
   try {
     return { checks: loadChecks(root).map((check) => check.name), findings: [] };
-  } catch {
+  } catch (error) {
     return {
       checks: undefined,
       findings: [
         {
           rule: 'checks_invalid',
-          file: '.tuig/checks.json',
-          message: 'is missing, unreadable or invalid',
+          file: CHECKS_FILE,
+          message:
+            (error as Error)?.message === CHECKS_NAME_MISMATCH
+              ? 'must be named exactly ' + CHECKS_FILE + ' (names are case-sensitive)'
+              : 'is missing, unreadable or invalid',
         },
       ],
     };

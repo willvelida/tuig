@@ -187,7 +187,8 @@ that it gets committed.
 
 Names are compared with the real directory entries, so they are case-sensitive on every
 platform, including case-insensitive file systems on Windows and macOS. A wrong-case `.tuig`,
-`.tuig/contract`, contract file name or `.tuig/decisions` gives the same finding everywhere.
+`.tuig/contract`, contract file name, `.tuig/decisions` or `.tuig/checks.json` gives the same
+finding everywhere.
 
 Every finding has a `rule`, a repository-relative `file`, an optional item `id`, an optional
 link target `ref` and a `message`. `data.findingCount` and `data.byRule` count every finding.
@@ -200,7 +201,7 @@ treat it as untrusted data (`data.notice` says so).
 | `contract_missing` | Final validation only: the repository has a contract but the run's worktree does not. |
 | `contract_invalid` | A contract file is missing, wrongly cased, unreadable, oversized, a symlink or malformed, or `.tuig/contract` is not a real, exactly named directory. |
 | `duplicate_id` | Two items in one file share an ID. |
-| `checks_invalid` | `.tuig/checks.json` is missing, unreadable or invalid. Check names are then not resolved. |
+| `checks_invalid` | `.tuig/checks.json` is missing, wrongly cased (`.tuig` or `checks.json`), unreadable or invalid. Check names are then not resolved. |
 | `task_invalid` | `--task` names a task whose metadata or reviewed hidden oracle cannot be loaded. |
 | `uncovered_requirement` | An `accepted` requirement is not named by any acceptance criterion. |
 | `ears_required` | An `accepted` requirement with `size: feature` does not use EARS wording. |

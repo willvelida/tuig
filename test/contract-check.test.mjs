@@ -19,8 +19,10 @@ import {
   earsStatement,
   FINDING_RULES,
   finalContractCheck,
+  loadVisibleChecks,
   MAX_FINDINGS,
 } from '../dist/engine/contract-check.js';
+import { CHECKS_NAME_MISMATCH, loadChecks } from '../dist/checks/config.js';
 import { loadOracle } from '../dist/engine/oracle.js';
 import { initialize } from '../dist/engine/init.js';
 import { trustRepository } from '../dist/engine/trust.js';
@@ -392,4 +394,56 @@ test('CLI: unusable checks configuration fails closed', (t) => {
   const result = cli('contract', 'check');
   assert.equal(result.status, 'error');
   assert.deepEqual(result.data.byRule, { checks_invalid: 1 });
+});
+
+test('wrong-case .tuig or checks.json fails closed in the shared loader and the gate on every platform', (t) => {
+  const { repo } = planted(t);
+  const named = 'must be named exactly .tuig/checks.json (names are case-sensitive)';
+  // A correctly named file loads unchanged.
+  assert.deepEqual(
+    loadChecks(repo).map((check) => check.name),
+    ['tests', 'lint'],
+  );
+  assert.deepEqual(loadVisibleChecks(repo), { checks: ['tests', 'lint'], findings: [] });
+  for (const [from, to] of [
+    ['.tuig/checks.json', '.tuig/Checks.json'],
+    ['.tuig', '.TUIG'],
+  ]) {
+    renameSync(join(repo, from), join(repo, to));
+    try {
+      assert.throws(() => loadChecks(repo), {
+        code: 'TUIG_E_CONFIG',
+        message: CHECKS_NAME_MISMATCH,
+      });
+      assert.deepEqual(loadVisibleChecks(repo), {
+        checks: undefined,
+        findings: [{ rule: 'checks_invalid', file: '.tuig/checks.json', message: named }],
+      });
+    } finally {
+      renameSync(join(repo, to), join(repo, from));
+    }
+  }
+  // A missing file keeps its not-found error, so callers still report it as unconfigured.
+  rmSync(join(repo, '.tuig/checks.json'));
+  assert.throws(() => loadChecks(repo), { code: 'ENOENT' });
+  assert.equal(loadVisibleChecks(repo).findings[0].message, 'is missing, unreadable or invalid');
+});
+
+test('CLI: a wrong-case checks file fails closed for tuig checks and contract check', (t) => {
+  const { repo, cli } = cliRepo(t);
+  const dir = join(repo, '.tuig');
+  renameSync(join(dir, 'checks.json'), join(dir, 'Checks.json'));
+  const checks = cli('checks');
+  assert.equal(checks.status, 'error');
+  assert.equal(checks.exitCode, 1);
+  assert.equal(checks.error.code, 'TUIG_E_CONFIG');
+  assert.equal(checks.next_action, checks.error.fix);
+  const gate = cli('contract', 'check');
+  assert.equal(gate.status, 'error');
+  assert.equal(gate.error.code, 'TUIG_E_CONTRACT_CHECK');
+  assert.deepEqual(gate.data.byRule, { checks_invalid: 1 });
+  assert.match(gate.data.findings[0].message, /case-sensitive/);
+  // A missing checks file is still reported as an unconfigured repository.
+  rmSync(join(dir, 'Checks.json'));
+  assert.equal(cli('checks').error.code, 'TUIG_E_UNCONFIGURED');
 });

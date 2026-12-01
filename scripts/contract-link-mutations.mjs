@@ -15,8 +15,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Planted broken-link corpus for tuig contract check (ADR 0049), following the Stage 3 pattern:
-// count every planted link and require 100% caught, then mutate the built gate in an isolated
-// copy and require the corpus or the hook regression test to notice each removed rule.
+// count every planted link and require 100% caught, then mutate the built gate (or a module it
+// imports, in an isolated copy) and require the corpus or the hook regression test to notice
+// each removed rule.
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const CORPUS = join(ROOT, 'fixtures', 'contract-links');
 const lf = (text) => text.replaceAll('\r\n', '\n');
@@ -69,7 +70,8 @@ const matches = (expected, finding) =>
   finding.rule === expected.rule &&
   finding.file === expected.file &&
   (expected.id === undefined || finding.id === expected.id) &&
-  (expected.ref === undefined || finding.ref === expected.ref);
+  (expected.ref === undefined || finding.ref === expected.ref) &&
+  (expected.message === undefined || finding.message === expected.message);
 
 /** Runs one case through the gate in a fresh temporary repository. */
 export function runContractLinkCase(gate, testCase) {
@@ -191,6 +193,13 @@ const GATE_PROBES = [
     search: /if \(entry !== segment\)\s+return \{[^}]*\};\s+dir = join\(dir, segment\);/,
     replace: 'dir = join(dir, entry);',
   },
+  {
+    name: 'load a wrong-case .tuig or checks.json',
+    file: 'checks/config.js',
+    search:
+      /if \(entry !== segment\)\s+throw codedError\('TUIG_E_CONFIG', CHECKS_NAME_MISMATCH\);\s+path = join\(path, segment\);/,
+    replace: 'path = join(path, entry);',
+  },
 ];
 
 // Hook probes run the final-validation regression tests against a mutated run.js copy.
@@ -249,7 +258,19 @@ async function main() {
     const original = readFileSync(gateFile, 'utf8');
     for (const [index, probe] of GATE_PROBES.entries()) {
       const probeFile = join(directory, 'dist', 'engine', `contract-check.probe-${index}.js`);
-      writeFileSync(probeFile, mutate(original, probe));
+      let gate;
+      if (probe.file) {
+        // A probe of a module the gate imports: mutate a copy and point the probe gate at it.
+        const name = probe.file.replace(/\.js$/, `.probe-${index}.js`);
+        const imported = readFileSync(join(directory, 'dist', probe.file), 'utf8');
+        writeFileSync(join(directory, 'dist', name), mutate(imported, probe));
+        gate = mutate(original, {
+          name: probe.name,
+          search: `'../${probe.file}'`,
+          replace: `'../${name}'`,
+        });
+      } else gate = mutate(original, probe);
+      writeFileSync(probeFile, gate);
       const mutated = await runContractLinkCorpus(await import(pathToFileURL(probeFile).href));
       assert.ok(mutated.failed.length > 0, probe.name + ': corpus survived the removed rule');
       console.log(

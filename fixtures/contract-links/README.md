@@ -19,11 +19,12 @@ Case fields:
 - `mutations`: applied in order. `replace` needs `search` to occur exactly once in the file
   (after CRLF is normalised to LF). `delete` removes a file or directory. `rename` moves `file`
   to   `to`. `write` replaces the whole file with `content`. Several cases (for example
-  `contract-file-name-case`) rename a path to a name that differs only in letter case; the gate
-  must report them identically on case-sensitive and case-insensitive file systems.
+  `contract-file-name-case` or `checks-config-name-case`) rename a path to a name that differs
+  only in letter case; the gate must report them identically on case-sensitive and
+  case-insensitive file systems.
 - `hiddenChecks`: optional; replaces the declared hidden-oracle names from `inputs.json`.
 - `expect`: one entry per planted broken link. Each entry matches a finding on `rule`, `file` and,
-  when given, `id` and `ref`. A case passes only if every entry is caught and no other finding is
-  reported.
+  when given, `id`, `ref` and `message`. A case passes only if every entry is caught and no other
+  finding is reported.
 
 Paths in `mutations` use the repository layout, for example `.tuig/contract/requirements.yaml`.

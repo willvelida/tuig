@@ -3,6 +3,7 @@ import { isAbsolute, join, relative } from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
 import { parseDocument } from 'yaml';
 import { codedError } from '../cli/errors.js';
+import { entryNamed, matchEntry } from './exact-name.js';
 import {
   ACCEPTANCE_SCHEMA,
   ASSUMPTIONS_SCHEMA,
@@ -333,20 +334,6 @@ const lstatOrUndefined = (path: string) => {
   } catch {
     return undefined;
   }
-};
-/**
- * The directory entry of parent named `name`: the exact name when present, otherwise an entry
- * differing only in letter case, otherwise undefined. Comparing real entry names keeps contract
- * lookups case-sensitive on case-insensitive file systems, so every platform resolves the same
- * names. Throws when parent cannot be listed.
- */
-export function entryNamed(parent: string, name: string): string | undefined {
-  return matchEntry(readdirSync(parent), name);
-}
-const matchEntry = (entries: readonly string[], name: string) => {
-  if (entries.includes(name)) return name;
-  const lower = name.toLowerCase();
-  return entries.find((entry) => entry.toLowerCase() === lower);
 };
 const caseMismatch = (name: string) => `must be named exactly ${name} (names are case-sensitive)`;
 const notFound = (error: unknown) => {
