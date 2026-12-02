@@ -33,6 +33,9 @@ const WEIGHTS = {
   // Step 4.3 attempt 4: measured 7.6 s and 6.7 s wall on two unconfined WSL passes.
   'human-verbs-commit.test.mjs': 8,
   'init.test.mjs': 9,
+  // Step 4.6: 43.7 s wall on native Windows with rg, scaled by the 1.45 Windows-to-WSL ratio
+  // (Step 4.5); re-measure on WSL when convenient.
+  'knowledge.test.mjs': 30,
   'oracle-final-review.test.mjs': 10,
   'oracle-native-fixtures.test.mjs': 4,
   'oracle-review.test.mjs': 9,

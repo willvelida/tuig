@@ -9,6 +9,7 @@ import { transition, TERMINAL, type State, type StateEvent } from './states.js';
 import { executeTool, TOOL_DEFINITIONS, untrusted, type ToolResult } from './tools/index.js';
 import { assemble } from './context.js';
 import { ACTIVATE_SKILL_DEFINITION } from './tools/skills.js';
+import { KNOWLEDGE_DEFINITIONS } from './tools/knowledge.js';
 import type { Check } from '../checks/config.js';
 import type { Diagnostic } from '../checks/parsers.js';
 import { actionEntry, stuckDetector } from './stuck.js';
@@ -62,6 +63,11 @@ export type ControllerOptions = {
    * and activate_skill joins the tools, reading from `root` (the main repository).
    */
   skills?: { root: string; metadata: string };
+  /**
+   * The knowledge tools, decided once at run start (ADR 0056): offered only when
+   * `docs/knowledge/` exists in the run worktree, so other runs keep their prefix and tools.
+   */
+  knowledge?: boolean;
 };
 export type ToolContext = { approve?: (request: ApprovalRequest) => ApprovalDecision };
 /** Conversation entries, shared with resume so a rebuilt history is byte-identical. */
@@ -196,9 +202,12 @@ export async function control(
   move('start');
   // Approval suspends the run in AWAITING_APPROVAL until the approver decides.
   const approver = options.approver;
-  const runTools = options.skills
-    ? [...TOOL_DEFINITIONS, ACTIVATE_SKILL_DEFINITION]
-    : TOOL_DEFINITIONS;
+  const runTools = [
+    ...TOOL_DEFINITIONS,
+    ...(options.skills ? [ACTIVATE_SKILL_DEFINITION] : []),
+    ...(options.knowledge ? KNOWLEDGE_DEFINITIONS : []),
+  ];
+  const extraTools = options.skills !== undefined || options.knowledge === true;
   const toolContext: ToolContext = approver
     ? {
         approve(request) {
@@ -226,7 +235,8 @@ export async function control(
                 ...options.context,
                 conversation,
                 preserveHistory: adapter.historyMode === 'append-only',
-                ...(options.skills ? { tools: runTools, skills: options.skills.metadata } : {}),
+                ...(extraTools ? { tools: runTools } : {}),
+                ...(options.skills ? { skills: options.skills.metadata } : {}),
               })
             : [...options.messages, ...conversation];
         const tools = options.tools ? options.tools() : runTools;
@@ -279,6 +289,7 @@ export async function control(
                 ...(options.checks ? { checks: options.checks } : {}),
                 ...(options.protectedTests ? { protectedTests: options.protectedTests } : {}),
                 ...(options.skills ? { skillsRoot: options.skills.root } : {}),
+                ...(options.knowledge ? { knowledge: true } : {}),
                 ...(options.policy ?? {}),
                 ...toolContext,
               });

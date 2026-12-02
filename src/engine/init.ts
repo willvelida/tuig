@@ -14,6 +14,7 @@ import { SKILLS_LOCK, skillHash, validateSkillLock, type SkillLockEntry } from '
 /** Version recorded for files init creates now; existing lock entries keep theirs (ADR 0054). */
 export const templateVersion = TEMPLATE_VERSION;
 const SKILL_FILE = /^\.agents\/skills\/([^/]+)\/SKILL\.md$/;
+const KNOWLEDGE_README_PATH = 'docs/knowledge/README.md';
 function safe(root: string, relative: string): string {
   const parts = relative.split('/');
   let file = root;
@@ -46,13 +47,14 @@ export function templateDiff(
 }
 /**
  * Scaffolds missing files. `tuig init` passes `skills: true` to install the bundled Agent Skills
- * and pin them in the skills lock; programmatic fixture and measurement callers leave it off so
- * their prompts stay as frozen (ADR 0054).
+ * and pin them in the skills lock, and `knowledge: true` to add `docs/knowledge/README.md`;
+ * programmatic fixture and measurement callers leave both off so their prompts and tools stay
+ * as frozen (ADR 0054, ADR 0056).
  */
 export function initialize(
   cwd: string,
   writeAgents = false,
-  options: { skills?: boolean } = {},
+  options: { skills?: boolean; knowledge?: boolean } = {},
 ): { created: string[]; preserved: string[]; proposal: string; conflicts: string[] } {
   const root = realpathSync(git(['rev-parse', '--show-toplevel'], cwd));
   // Validate every path before making changes, including generated bookkeeping.
@@ -96,6 +98,7 @@ export function initialize(
     if (relative === 'AGENTS.md' && !writeAgents) continue;
     const skill = SKILL_FILE.exec(relative)?.[1];
     if (skill !== undefined && !options.skills) continue;
+    if (relative === KNOWLEDGE_README_PATH && !options.knowledge) continue;
     const file = safe(root, relative);
     if (existsSync(file)) {
       const current = readFileSync(file, 'utf8');

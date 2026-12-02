@@ -52,6 +52,7 @@ import {
 import { CONTRACT_DIR, CONTRACT_FILES, readContract } from '../../engine/contract.js';
 import { contractExcerpt } from '../../runner/contract-excerpt.js';
 import { runSkills } from '../../engine/skills.js';
+import { knowledgePresent } from '../../engine/knowledge.js';
 import { skillMetadata } from '../../runner/tools/skills.js';
 import {
   approveTests,
@@ -330,6 +331,9 @@ export async function runCommand(options: {
     const excerpt = contractExcerpt(workspace.path);
     // Like AGENTS.md, skills come from the main repository and are decided once (ADR 0055).
     const skills = runSkills(root);
+    // The knowledge tools search and write the run worktree, so its docs/knowledge/ decides
+    // whether they are offered; decided once at (re)start (ADR 0056).
+    const knowledge = knowledgePresent(workspace.path);
     let taskVerdict: TaskVerdict = { verdict: 'not_evaluated', source: 'hidden_oracle' };
     let protectionError: ReturnType<typeof cliError> | undefined;
     // Stays undefined when the gate is not applicable, so nothing is recorded (ADR 0049).
@@ -354,6 +358,7 @@ export async function runCommand(options: {
         ...(pin ? { selfHost: pin, protectedPaths: selfPatterns } : {}),
         task: { taskId, instruction },
         ...(skills ? { skills: skills.map((skill) => skill.name) } : {}),
+        ...(knowledge ? { knowledge: true } : {}),
         ...(point
           ? {
               resume: {
@@ -398,6 +403,7 @@ export async function runCommand(options: {
       adapter,
       messages: [],
       ...(skills ? { skills: { root, metadata: skillMetadata(skills) } } : {}),
+      ...(knowledge ? { knowledge: true } : {}),
       context: {
         agents,
         instruction,

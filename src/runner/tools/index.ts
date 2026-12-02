@@ -19,6 +19,15 @@ import type { ReceiptLockOptions } from '../../engine/receipts.js';
 import { isProtectedTest } from '../../engine/protected-tests.js';
 import { GIT_SUBCOMMANDS, gitTool, type GitSubcommand } from './git.js';
 import { ACTIVATE_SKILL_SCHEMA, activateSkillTool } from './skills.js';
+import {
+  KNOWLEDGE_SCHEMAS,
+  isKnowledgePath,
+  isKnowledgeTool,
+  knowledgeRefusal,
+  proposeKnowledge,
+  searchKnowledge,
+} from './knowledge.js';
+import { knowledgeHash } from '../../engine/knowledge.js';
 import { resolveTarget, workspacePath } from './paths.js';
 import type { Sandbox } from '../../sandbox/index.js';
 import { realpathSync, readFileSync, writeFileSync } from 'node:fs';
@@ -82,6 +91,13 @@ const validators = Object.fromEntries(
 const activateSkillValidator = ajv.compile(
   ACTIVATE_SKILL_SCHEMA,
 ) as unknown as (typeof validators)[string];
+// Offered only when docs/knowledge/ exists at run start (ADR 0056), so not in TOOL_SCHEMAS.
+const knowledgeValidators = Object.fromEntries(
+  Object.entries(KNOWLEDGE_SCHEMAS).map(([name, value]) => [
+    name,
+    ajv.compile(value) as unknown as (typeof validators)[string],
+  ]),
+);
 export type ToolResult = {
   id: string;
   status:
@@ -139,6 +155,11 @@ export type ToolOptions = {
    * offers activate_skill (ADR 0055); otherwise the tool does not exist.
    */
   skillsRoot?: string;
+  /**
+   * True when the run offers the knowledge tools because `docs/knowledge/` existed in the run
+   * worktree at run start (ADR 0056). Reads of knowledge files are then recorded.
+   */
+  knowledge?: boolean;
 };
 function lineCount(text: string): number {
   return text === '' ? 0 : text.split('\n').length;
@@ -191,8 +212,12 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
     ? validators[call.name]
     : call.name === 'activate_skill' && options.skillsRoot !== undefined
       ? activateSkillValidator
-      : undefined;
-  const refusal = contractRefusal(call.name, call.arguments);
+      : options.knowledge === true && isKnowledgeTool(call.name)
+        ? knowledgeValidators[call.name]
+        : undefined;
+  const refusal =
+    contractRefusal(call.name, call.arguments) ??
+    (options.knowledge === true ? knowledgeRefusal(call.name, call.arguments) : undefined);
   if (refusal !== undefined) {
     // Harness- or human-owned contract fields are refused by name, never silently dropped.
     appendEvent(options.store, 'tool_intent', {
@@ -203,8 +228,10 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
     appendEvent(options.store, 'policy_denied', {
       id: call.id,
       tool: call.name,
-      rule: 'contract-proposal-only',
-      reason: 'Agents cannot set harness- or human-owned contract fields.',
+      rule: isKnowledgeTool(call.name) ? 'knowledge-proposal-only' : 'contract-proposal-only',
+      reason: isKnowledgeTool(call.name)
+        ? 'Agents cannot set harness- or human-owned knowledge item fields.'
+        : 'Agents cannot set harness- or human-owned contract fields.',
     });
     status = 'policy_denied';
     output = refusal;
@@ -268,11 +295,66 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
         case 'read_file':
           enforce(options, facts('read_file'), { id: call.id, tool: 'read_file', cwd: '.' });
           output = readFile(options.root, args.path as string);
+          if (options.knowledge === true) {
+            // A read of a knowledge file is recorded apart from the hits that offered it.
+            const target = resolveTarget(options.root, args.path as string, 'read');
+            if (isKnowledgePath(target.rel))
+              appendEvent(options.store, 'knowledge_read', {
+                id: call.id,
+                path: target.rel,
+                sha256: knowledgeHash(readFileSync(target.file)),
+                offered: readRun(options.store).events.some(
+                  (event) =>
+                    event.type === 'knowledge_offered' &&
+                    Array.isArray(event.data.hits) &&
+                    (event.data.hits as { path?: unknown }[]).some(
+                      (hit) => hit.path === target.rel,
+                    ),
+                ),
+              });
+          }
           break;
         case 'search':
           enforce(options, facts('search'), { id: call.id, tool: 'search', cwd: '.' });
           output = search(options.root, args.path as string, args.pattern as string);
           break;
+        case 'search_knowledge': {
+          // A read-only search, decided by the same policy as search (ADR 0056).
+          enforce(options, facts('search'), { id: call.id, tool: 'search_knowledge', cwd: '.' });
+          const regex = args.regex === true;
+          const result = searchKnowledge(options.root, args.query as string, regex);
+          output = JSON.stringify(result);
+          appendEvent(options.store, 'knowledge_offered', {
+            id: call.id,
+            query: args.query,
+            regex,
+            hits: result.hits.map((hit) => ({
+              path: hit.path,
+              line: hit.line,
+              sha256: hit.sha256,
+            })),
+            matched: result.matched,
+            truncated: result.truncated,
+          });
+          break;
+        }
+        case 'knowledge_propose': {
+          // Like the contract tools, a harness-mediated proposal: it creates a new file only, so
+          // it bypasses the policy check and works in every mode (ADR 0056).
+          const result = proposeKnowledge(
+            { id: call.id, arguments: args },
+            {
+              root: options.root,
+              store: options.store,
+              ...(options.receiptFile ? { receiptFile: options.receiptFile } : {}),
+              ...(options.receiptLock ? { lock: options.receiptLock } : {}),
+            },
+          );
+          status = result.status;
+          output = result.output;
+          fatal = result.fatal;
+          break;
+        }
         case 'edit': {
           const target = resolveTarget(options.root, args.path as string, 'write');
           const protectedTest =

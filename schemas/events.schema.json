@@ -22,6 +22,55 @@
         "conflict": { "type": "object" },
         "gate": { "const": "G2" }
       }
+    },
+    "knowledge_offered": {
+      "description": "data of a knowledge_offered event: the hits one search_knowledge call returned, each with its path, line and file sha256 (ADR 0056). Recorded apart from knowledge_read.",
+      "type": "object",
+      "required": ["id", "query", "hits", "truncated"],
+      "properties": {
+        "id": { "type": "string" },
+        "query": { "type": "string" },
+        "regex": { "type": "boolean" },
+        "hits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "line", "sha256"],
+            "properties": {
+              "path": { "type": "string" },
+              "line": { "type": "integer", "minimum": 1 },
+              "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+            }
+          }
+        },
+        "matched": { "type": "integer", "minimum": 0 },
+        "truncated": { "type": "boolean" }
+      }
+    },
+    "knowledge_read": {
+      "description": "data of a knowledge_read event: the agent read a file under docs/knowledge/ with read_file (ADR 0056). offered is true when an earlier search_knowledge hit named the file.",
+      "type": "object",
+      "required": ["id", "path", "sha256"],
+      "properties": {
+        "id": { "type": "string" },
+        "path": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "offered": { "type": "boolean" }
+      }
+    },
+    "knowledge_proposed": {
+      "description": "data of a knowledge_proposed event: knowledge_propose created a new proposed item (ADR 0056). question is the open question added for a conflict when the run has a contract.",
+      "type": "object",
+      "required": ["id", "item", "path", "sha256", "status", "conflicts_with"],
+      "properties": {
+        "id": { "type": "string" },
+        "item": { "type": "string" },
+        "path": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "status": { "const": "proposed" },
+        "conflicts_with": { "type": "array", "items": { "type": "string" } },
+        "question": { "type": "string" }
+      }
     }
   },
   "type": "object",
@@ -60,6 +109,9 @@
         "secret_gate",
         "contract_check",
         "contract_write",
+        "knowledge_offered",
+        "knowledge_read",
+        "knowledge_proposed",
         "approval_requested",
         "approval_decided",
         "policy_denied",

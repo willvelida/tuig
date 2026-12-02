@@ -170,8 +170,14 @@ export async function replayRun(id: string, cwd = process.cwd()): Promise<Envelo
           context.approve(next()!.data.request as ApprovalRequest);
         }
         if (next()?.type === 'policy_denied') appendEvent(store, 'policy_denied', next()!.data);
-        while (next()?.type === 'contract_write')
-          appendEvent(store, 'contract_write', next()!.data);
+        while (
+          ['contract_write', 'knowledge_offered', 'knowledge_read', 'knowledge_proposed'].includes(
+            next()?.type ?? '',
+          )
+        ) {
+          const event = next()!;
+          appendEvent(store, event.type, event.data);
+        }
         const outcome = next();
         if (
           outcome?.type !== 'tool_call' ||

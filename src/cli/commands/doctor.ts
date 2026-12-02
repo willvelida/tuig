@@ -7,6 +7,7 @@ import { CLI_NAME } from '../name.js';
 import { detectSandbox, sandboxSpec, sandboxPrerequisiteError } from '../../sandbox/index.js';
 import { selfHostConfig, verifySelfHost } from '../../engine/self-host.js';
 import { SKILLS_LOCK, skillStates } from '../../engine/skills.js';
+import { KNOWLEDGE_DIR, knowledgeItems } from '../../engine/knowledge.js';
 import {
   git,
   repositoryIdentity,
@@ -186,6 +187,32 @@ export function doctor(
     );
   } catch (cause) {
     add('skills', false, cause instanceof Error ? cause.message : String(cause), skillsFix);
+  }
+  // Frontmatter only: knowledge items are never loaded into a prompt by doctor (ADR 0056).
+  const knowledgeFix =
+    'Repair the frontmatter of each listed file in ' +
+    KNOWLEDGE_DIR +
+    '/ (id, status, source, confidence, created; ' +
+    KNOWLEDGE_DIR +
+    '/README.md describes the format), or move non-item files out of it.';
+  try {
+    const items = knowledgeItems(root);
+    const invalid = items?.filter((entry) => entry.errors.length) ?? [];
+    add(
+      'knowledge',
+      invalid.length === 0,
+      items === undefined
+        ? 'No ' + KNOWLEDGE_DIR + '/ knowledge base.'
+        : invalid.length
+          ? invalid
+              .slice(0, 5)
+              .map((entry) => entry.path + ': ' + entry.errors.join(' '))
+              .join(' ') + (invalid.length > 5 ? ' (' + invalid.length + ' invalid items)' : '')
+          : items.length + ' knowledge item(s) valid.',
+      knowledgeFix,
+    );
+  } catch (cause) {
+    add('knowledge', false, cause instanceof Error ? cause.message : String(cause), knowledgeFix);
   }
   const failed = checks.filter((check) => !check.ok);
   if (failed.length) {

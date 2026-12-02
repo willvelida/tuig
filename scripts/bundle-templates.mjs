@@ -7,6 +7,8 @@ const files = {
   '.tuig/config.json': 'config.json',
   '.tuig/checks.json': 'checks.json',
   'AGENTS.md': 'agents-section.md',
+  // The knowledge base README (ADR 0056); init writes it only with { knowledge: true }.
+  'docs/knowledge/README.md': 'knowledge-readme.md',
 };
 for (const name of readdirSync(new URL('skills/', base)).sort())
   files['.agents/skills/' + name + '/SKILL.md'] = 'skills/' + name + '/SKILL.md';

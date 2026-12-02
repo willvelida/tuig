@@ -53,6 +53,11 @@ export function protectedRule(rel: string): string | null {
     const rule = PROTECTED_DIRECTORIES[part.toLowerCase()];
     if (rule) return rule;
   }
+  // The knowledge base (ADR 0056): docs/knowledge and everything below it. Agents add items
+  // only through knowledge_propose; it stays readable, unlike harness state.
+  for (let i = 0; i + 1 < parts.length; i++)
+    if (parts[i]!.toLowerCase() === 'docs' && parts[i + 1]!.toLowerCase() === 'knowledge')
+      return 'knowledge-base';
   const last = (parts.at(-1) ?? '').toLowerCase();
   return PROTECTED_DIRECTORIES[last] ?? PROTECTED_FILES[last] ?? null;
 }

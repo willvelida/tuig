@@ -97,7 +97,10 @@ if (process.exitCode === undefined) {
       // keep working from dist/ alone (ADR 0018).
       const { initialize } = await import('./engine/init.js');
       try {
-        const data = initialize(process.cwd(), values['write-agents-md'], { skills: true });
+        const data = initialize(process.cwd(), values['write-agents-md'], {
+          skills: true,
+          knowledge: true,
+        });
         result = data.conflicts.length
           ? envelope('init', data, {
               status: 'degraded',
