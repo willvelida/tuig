@@ -44,6 +44,12 @@ run without skills the tool does not exist and a call fails schema validation.
 non-interactively. Even an approved edit in the run worktree does not change what
 `activate_skill` returns, which comes from the main repository and its lock.
 
+**Git.** Git observations exclude `.agents`, so the agent's git tool is not a second way to read
+a skill body. It refuses any path or `rev:path` argument that reaches `.agents` (any case or
+form) and any blob named without a path, and `show` and `diff` get the exclude pathspec
+`:(top,exclude,icase).agents` after the agent's own pathspecs. `log` offers no patch flags.
+`status`, `add` and `commit` are unchanged.
+
 ## Consequences
 
 This partially supersedes ADR 0024: when the skills lock lists a skill, the prefix also holds
