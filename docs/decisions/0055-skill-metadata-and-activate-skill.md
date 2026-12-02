@@ -47,8 +47,14 @@ non-interactively. Even an approved edit in the run worktree does not change wha
 **Git.** Git observations exclude `.agents`, so the agent's git tool is not a second way to read
 a skill body. It refuses any path or `rev:path` argument that reaches `.agents` (any case or
 form) and any blob named without a path, and `show` and `diff` get the exclude pathspec
-`:(top,exclude,icase).agents` after the agent's own pathspecs. `log` offers no patch flags.
-`status`, `add` and `commit` are unchanged.
+`:(top,exclude,icase).agents` after the agent's own pathspecs. The harness splits the agent's
+arguments into revisions and paths as Git does and always puts an explicit `--` before the
+pathspecs, because Git would otherwise read `:(top,exclude,icase).agents` as an index blob once
+a file of that name is staged. A path argument with that file name is refused. Revisions that
+reach content no top-level pathspec filters are refused too: a blob or tree inside a range, a
+`rev:path` whose `rev` is not the index, a commit or a commit's `^{tree}`, and, for `diff`, a
+tree that is not a commit's root tree. `show` of a tree lists names only and stays allowed.
+`log` offers no patch flags. `status`, `add` and `commit` are unchanged.
 
 ## Consequences
 

@@ -34,7 +34,7 @@ import { replayRun } from '../dist/cli/commands/replay.js';
 import { createRecord, readRun } from '../dist/engine/record.js';
 import { executeTool, TOOL_DEFINITIONS } from '../dist/runner/tools/index.js';
 import { ACTIVATE_SKILL_DEFINITION, SKILLS_LINE } from '../dist/runner/tools/skills.js';
-import { gitArgv } from '../dist/runner/tools/git.js';
+import { gitArgv, SKILLS_EXCLUDE } from '../dist/runner/tools/git.js';
 import { assemble } from '../dist/runner/context.js';
 
 const entry = resolve('dist/main.js');
@@ -821,6 +821,123 @@ test('agent git show, diff and log leave skill bodies out while other files stil
   assert.equal(log.status, 'ok');
   assert.match(log.output, /tamper/);
   assert.deepEqual(leaks(log.output), []);
+});
+
+test('a file named like the exclude pathspec never turns the exclude into a revision', async (t) => {
+  const f = gitFixture(t);
+  const decoy = SKILLS_EXCLUDE.slice(1);
+  const allow = { approve: () => 'allow_once' };
+  writeFileSync(join(f.repo, decoy), 'decoy\n');
+  writeFileSync(
+    skillFile(f.repo, 'tuig-plan'),
+    TEMPLATES['.agents/skills/tuig-plan/SKILL.md'] + TAMPER + '\n',
+  );
+  writeFileSync(join(f.repo, 'a.txt'), 'fixed\n');
+  // Naming the file is refused in any case or directory; add -A stages it like any other file.
+  for (const [subcommand, args] of [
+    ['add', [decoy]],
+    ['add', ['--', decoy]],
+    ['add', ['--', decoy.toUpperCase()]],
+    ['add', ['sub/' + decoy]],
+    ['diff', ['--', decoy]],
+    ['show', ['HEAD:' + decoy]],
+  ]) {
+    const label = subcommand + ' ' + args.join(' ');
+    assert.throws(() => gitArgv(subcommand, args), /exclude pathspec/, label);
+    assert.equal((await f.agent(subcommand, args, allow)).status, 'policy_denied', label);
+  }
+  assert.equal((await f.agent('add', ['-A'], allow)).status, 'ok');
+  // The exclude now also names an index blob, which is what Git would read it as if no `--`.
+  assert.equal(f.git(['cat-file', '-t', SKILLS_EXCLUDE]).trim(), 'blob');
+  const cached = await f.agent('diff', ['--cached']);
+  assert.equal(cached.status, 'ok', cached.output);
+  assert.match(cached.output, /\+fixed/);
+  assert.deepEqual(leaks(cached.output), []);
+  assert.equal((await f.agent('commit', ['-m', 'tamper'], allow)).status, 'ok');
+  // A further working-tree change to a skill and to a.txt.
+  writeFileSync(
+    skillFile(f.repo, 'tuig-plan'),
+    TEMPLATES['.agents/skills/tuig-plan/SKILL.md'] + TAMPER + ' again\n',
+  );
+  writeFileSync(join(f.repo, 'a.txt'), 'again\n');
+  for (const [subcommand, args, other] of [
+    ['show', [], /\+fixed/],
+    ['show', ['HEAD'], /\+fixed/],
+    ['show', ['HEAD~1'], /\+broken/],
+    ['show', ['HEAD~1..HEAD'], /\+fixed/],
+    ['diff', ['HEAD~1', 'HEAD'], /\+fixed/],
+    ['diff', ['HEAD~1..HEAD'], /\+fixed/],
+    ['diff', ['HEAD~1'], /\+again/],
+    ['diff', [], /\+again/],
+    ['diff', ['a.txt'], /\+again/],
+    ['diff', ['HEAD', 'a.txt'], /\+again/],
+  ]) {
+    const result = await f.agent(subcommand, args);
+    const label = subcommand + ' ' + args.join(' ');
+    assert.equal(result.status, 'ok', label + ': ' + result.output);
+    assert.match(result.output, other, label);
+    assert.deepEqual(leaks(result.output), [], label);
+  }
+  const status = await f.agent('status', ['--short']);
+  assert.equal(status.status, 'ok');
+  assert.match(status.output, /SKILL\.md/);
+});
+
+test('agent git revision forms that could reach a skill are refused or leak nothing', async (t) => {
+  const f = gitFixture(t);
+  writeFileSync(
+    skillFile(f.repo, 'tuig-plan'),
+    TEMPLATES['.agents/skills/tuig-plan/SKILL.md'] + TAMPER + '\n',
+  );
+  writeFileSync(join(f.repo, 'a.txt'), 'fixed\n');
+  f.git(['add', '.']);
+  f.commit();
+  const plan = '.agents/skills/tuig-plan/SKILL.md';
+  const id = (rev) => f.git(['rev-parse', rev]).trim();
+  const oldTree = id('HEAD~1:.agents');
+  const newTree = id('HEAD:.agents');
+  const rootTree = id('HEAD^{tree}');
+  const oldBlob = id('HEAD~1:' + plan);
+  const refused = [
+    ['show', ['HEAD^{/fixture}:' + plan]],
+    ['show', ['@{0}:' + plan]],
+    ['show', ['HEAD@{1}:' + plan]],
+    ['show', [':0:' + plan]],
+    ['show', ['HEAD^{tree}:' + plan]],
+    ['show', [oldTree + ':skills/tuig-plan/SKILL.md']],
+    ['show', [oldTree + '^{tree}:skills/tuig-plan/SKILL.md']],
+    ['diff', [oldTree, newTree]],
+    ['diff', [oldTree]],
+    ['diff', [oldTree + '..' + newTree]],
+    ['diff', [rootTree]],
+    ['diff', [oldTree + ':skills/tuig-plan/SKILL.md', 'HEAD:a.txt']],
+    ['diff', [oldBlob + '..HEAD:a.txt']],
+    ['diff', ['^' + oldBlob]],
+  ];
+  for (const [subcommand, args] of refused) {
+    const result = await f.agent(subcommand, args);
+    const label = subcommand + ' ' + args.join(' ');
+    assert.equal(result.status, 'policy_denied', label + ': ' + result.output);
+    assert.deepEqual(leaks(result.output), [], label);
+  }
+  // Trees list names only under show; rooted revisions keep working.
+  for (const [subcommand, args, other] of [
+    ['show', ['HEAD^{tree}'], /a\.txt/],
+    ['show', [rootTree], /a\.txt/],
+    ['show', [oldTree], /skills\//],
+    ['show', ['HEAD^{/fixture}:a.txt'], /fixed/],
+    ['show', ['@{0}:a.txt'], /fixed/],
+    ['show', [':0:a.txt'], /fixed/],
+    ['show', ['HEAD~1^{tree}:a.txt'], /broken/],
+    ['diff', ['HEAD~1^{tree}', 'HEAD^{tree}'], /\+fixed/],
+    ['diff', ['HEAD~1:a.txt', 'HEAD^{tree}:a.txt'], /\+fixed/],
+  ]) {
+    const result = await f.agent(subcommand, args);
+    const label = subcommand + ' ' + args.join(' ');
+    assert.equal(result.status, 'ok', label + ': ' + result.output);
+    assert.match(result.output, other, label);
+    assert.deepEqual(leaks(result.output), [], label);
+  }
 });
 
 test('an unactivated or mismatched skill body never reaches the model context through Git', async (t) => {

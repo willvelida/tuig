@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runGit } from '../../engine/git.js';
+import { runGit, type GitResult } from '../../engine/git.js';
 
 /**
  * Git subcommands the agent may run without asking. Push, force, reset --hard,
@@ -52,6 +52,8 @@ const CREDENTIAL =
 const SKILLS = /^\.agents$/i;
 /** Top-level, case-insensitive pathspec that keeps `.agents` out of patches and file listings. */
 export const SKILLS_EXCLUDE = ':(top,exclude,icase).agents';
+/** The exclude without its leading `:`, as a file name: never accepted as an agent path. */
+const EXCLUDE_NAME = SKILLS_EXCLUDE.slice(1).toLowerCase();
 /** Log flags that print names or summaries only; any other log flag gets the exclude too. */
 const LOG_NO_CONTENT = new Set(['--oneline', '--stat', '--name-only', '--name-status', '-n']);
 
@@ -92,6 +94,8 @@ export function gitArgv(subcommand: GitSubcommand, args: string[]): string[] {
       throw new Error('Git argument reaches a credential path.');
     if (parts.some((part) => SKILLS.test(part)))
       throw new Error('Git argument reaches .agents; skills are read only through activate_skill.');
+    if (parts.some((part) => part.toLowerCase() === EXCLUDE_NAME))
+      throw new Error('Git argument names the .agents exclude pathspec, which is reserved.');
     argv.push(arg);
   }
   return argv;
@@ -113,12 +117,92 @@ function emitsContent(subcommand: GitSubcommand, argv: string[]): boolean {
   );
 }
 
+type Git = (args: string[]) => GitResult;
+
 /**
- * Keeps `.agents` content out of a content-emitting Git call. Revision arguments that name a
- * blob without a path (an object id or a tag) are refused, since no pathspec filters a blob.
- * The exclude pathspec is appended after the agent's own pathspecs; Git accepts magic pathspecs
- * without `--`, so arguments the agent left to Git's revision/path guessing keep their meaning.
- * A two-blob `diff` (both `rev:path`, already checked) takes no pathspec and gets none.
+ * Index of the `:` that separates `<rev>` from `<path>`, or -1. Like Git, a `:` inside
+ * `@{...}` or `^{...}` belongs to the revision.
+ */
+function pathColon(arg: string): number {
+  let depth = 0;
+  for (let i = 0; i < arg.length; i++) {
+    const c = arg[i];
+    if (c === '{') depth++;
+    else if (depth > 0 && c === '}') depth--;
+    else if (depth === 0 && c === ':') return i;
+  }
+  return -1;
+}
+
+/**
+ * True when paths under `rev` start at the repository top, so the exclude applies: the index
+ * (empty `rev`), a commit, or a commit's `^{tree}`. A bare tree id could be `.agents` itself.
+ */
+function rooted(git: Git, rev: string): boolean {
+  const commit = (name: string) =>
+    git(['rev-parse', '--verify', '--quiet', name + '^{commit}']).status === 0;
+  if (rev === '' || commit(rev)) return true;
+  const tree = /^(.+)\^\{tree\}$/.exec(rev);
+  return tree !== null && commit(tree[1]!);
+}
+
+/**
+ * The objects Git would read `arg` as, one per side of a range; empty when it is not a
+ * revision. Tags are peeled, so a tag of a blob reports the blob.
+ */
+function revisionObjects(git: Git, arg: string): { negated: boolean; type: string }[] {
+  const parsed = git(['rev-parse', '--revs-only', '--no-flags', arg]);
+  if (parsed.status !== 0) return [];
+  return parsed.stdout
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => {
+      const type = git(['cat-file', '-t', line.trim().replace(/^\^/, '') + '^{}']);
+      return {
+        negated: line.startsWith('^'),
+        type: type.status === 0 ? type.stdout.trim() : 'unknown',
+      };
+    });
+}
+
+/**
+ * Refuses a revision that reaches a blob or tree no pathspec filters: a blob without a path,
+ * a blob or tree inside a range, a `rev:path` whose `rev` is not rooted, and (for `diff`,
+ * which prints the content beneath a tree) a tree that is not a commit's root tree.
+ */
+function checkRevision(
+  git: Git,
+  subcommand: GitSubcommand,
+  arg: string,
+  objects: { negated: boolean; type: string }[],
+): void {
+  const name = JSON.stringify(arg);
+  const single = objects.length === 1 && !objects[0]!.negated;
+  for (const { type } of objects) {
+    if (type !== 'blob' && type !== 'tree') continue;
+    const colon = pathColon(arg);
+    if (type === 'blob' && colon === -1)
+      throw new Error('Git argument ' + name + ' names a blob without a path; use <rev>:<path>.');
+    if (!single)
+      throw new Error('Git argument ' + name + ' ranges over a blob or tree; name each one.');
+    const ok =
+      colon !== -1 ? rooted(git, arg.slice(0, colon)) : subcommand !== 'diff' || rooted(git, arg);
+    if (!ok)
+      throw new Error(
+        'Git argument ' +
+          name +
+          ' names a tree outside a commit; use <rev>:<path> or <rev>^{tree}.',
+      );
+  }
+}
+
+/**
+ * Keeps `.agents` content out of a content-emitting Git call. Revisions that reach a blob or
+ * tree no pathspec filters are refused. The agent's arguments are split as Git splits them
+ * (revisions until the first argument that is not one, paths after) and rebuilt with an
+ * explicit `--`, so the appended exclude pathspec can never be read as a revision such as an
+ * index blob. A two-blob `diff` (both `rev:path`, already checked) takes no pathspec and gets
+ * none.
  */
 function excludeSkills(
   root: string,
@@ -127,25 +211,42 @@ function excludeSkills(
   env: NodeJS.ProcessEnv,
 ): string[] {
   if (!emitsContent(subcommand, argv)) return argv;
+  const git: Git = (args) => runGit(args, root, { env, timeoutMs: 10000 });
   const end = argv.indexOf('--');
   const before = end === -1 ? argv : argv.slice(0, end);
-  const positional = before.filter(
-    (arg, i) => !arg.startsWith('-') && !(subcommand === 'log' && before[i - 1] === '-n'),
-  );
-  const blobs = positional.filter((arg) => {
-    // `^{}` peels a tag; after `rev:path` it would become part of the path, so it is left off.
-    const name = arg.includes(':') ? arg : arg + '^{}';
-    const type = runGit(['cat-file', '-t', name], root, { env, timeoutMs: 10000 });
-    return type.status === 0 && type.stdout.trim() === 'blob';
+  const after = end === -1 ? [] : argv.slice(end + 1);
+  const options: string[] = [];
+  const revisions: string[] = [];
+  const paths: string[] = [];
+  let blobs = 0;
+  before.forEach((arg, i) => {
+    if (arg.startsWith('-') || (subcommand === 'log' && before[i - 1] === '-n')) {
+      options.push(arg);
+      return;
+    }
+    if (paths.length > 0) {
+      paths.push(arg);
+      return;
+    }
+    const objects = revisionObjects(git, arg);
+    // Before an explicit `--` Git reads every argument as a revision.
+    if (objects.length === 0 && end === -1) {
+      paths.push(arg);
+      return;
+    }
+    checkRevision(git, subcommand, arg, objects);
+    if (objects.length === 1 && objects[0]!.type === 'blob') blobs++;
+    revisions.push(arg);
   });
-  const bare = blobs.find((arg) => !arg.includes(':'));
-  if (bare !== undefined)
-    throw new Error(
-      'Git argument ' + JSON.stringify(bare) + ' names a blob without a path; use <rev>:<path>.',
-    );
-  if (subcommand === 'diff' && end === -1 && positional.length === 2 && blobs.length === 2)
+  if (
+    subcommand === 'diff' &&
+    end === -1 &&
+    paths.length === 0 &&
+    revisions.length === 2 &&
+    blobs === 2
+  )
     return argv;
-  return [...argv, SKILLS_EXCLUDE];
+  return [...options, ...revisions, '--', ...paths, ...after, SKILLS_EXCLUDE];
 }
 
 /** Run an allow-listed Git subcommand inside the worktree with a minimal environment. */
