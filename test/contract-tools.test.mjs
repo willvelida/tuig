@@ -17,7 +17,11 @@ import { runCommand, showRun } from '../dist/cli/commands/run.js';
 import { replayRun } from '../dist/cli/commands/replay.js';
 import { humanVerbCommand } from '../dist/cli/commands/human.js';
 import { executeTool, TOOL_SCHEMAS, TOOL_DEFINITIONS } from '../dist/runner/tools/index.js';
-import { CONTRACT_TOOLS, FORBIDDEN_FIELDS } from '../dist/runner/tools/contract.js';
+import { CONTRACT_TOOLS, FORBIDDEN_FIELDS, contractTool } from '../dist/runner/tools/contract.js';
+import { control } from '../dist/runner/controller.js';
+import { replayAdapter } from '../dist/runner/adapter/replay.js';
+import { stopTurnSkipped } from '../dist/runner/resume.js';
+import { replaceFile } from '../dist/engine/human-verbs.js';
 import { assemble, G2_LINE, SYSTEM_PROMPT } from '../dist/runner/context.js';
 import { EXCERPT_LIMITS, contractExcerpt, renderExcerpt } from '../dist/runner/contract-excerpt.js';
 
@@ -87,7 +91,7 @@ function useState(t, root) {
 }
 
 /** Trusted repository whose replay agent takes the given tool-call steps, then says done. */
-function fixture(t, steps, { contract = true } = {}) {
+function fixture(t, steps, { contract = true, configure } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'tuig-contract-tools-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   useState(t, root);
@@ -110,6 +114,7 @@ function fixture(t, steps, { contract = true } = {}) {
   config.secretGate = 'off';
   config.sandbox = 'off';
   config.models = { ...config.models, adapter: 'replay', replayFile: 'responses.jsonl' };
+  configure?.(config);
   writeFileSync(configPath, JSON.stringify(config));
   const responses = [
     ...steps.map((toolCalls) => ({ message: null, toolCalls, usage, stopReason: 'tool_calls' })),
@@ -602,4 +607,255 @@ test('excerpt: bounded, deterministic, ordered by status then ID, and untrusted'
   });
   assert.ok(Buffer.byteLength(big) <= EXCERPT_LIMITS.bytes);
   assert.ok(big.endsWith('\n[excerpt truncated]'));
+});
+
+/** Every assistant tool call is answered by exactly one tool message right after it, in order. */
+function assertCompleteToolConversation(messages) {
+  for (const [index, message] of messages.entries()) {
+    if (message.role !== 'assistant' || !message.tool_calls) continue;
+    const answers = [];
+    for (let next = index + 1; messages[next]?.role === 'tool'; next++)
+      answers.push(messages[next].tool_call_id);
+    assert.deepEqual(
+      answers,
+      message.tool_calls.map((c) => c.id),
+    );
+  }
+}
+
+test('G2 resume: a skipped call that reuses an earlier turn call ID still gets its "not run" result', async (t) => {
+  // Call IDs are unique only within one model response: the skipped edit reuses turn 0's ID.
+  const f = fixture(t, [
+    [call('x', 'log_progress', { event: 'started', message: 'Reading a.txt' })],
+    [call('q', 'ask_question', { question: 'Half up or half even?', blocking: true }), edit('x')],
+    [edit('e1')],
+  ]);
+  const stopped = await run(f);
+  assert.equal(stopped.data.state, 'AWAITING_HUMAN', JSON.stringify(stopped));
+  const id = stopped.data.id;
+  const answered = await human(f, { verb: 'answer', id: 'OQ-001', answer: 'Half even.', run: id });
+  assert.equal(answered.status, 'ok', JSON.stringify(answered));
+  const resumed = await run(f, { resume: id, instruction: undefined });
+  assert.equal(resumed.data.state, 'SUCCEEDED', JSON.stringify(resumed));
+  const fresh = events(f, resumed.data.id);
+  assert.deepEqual(fresh.find((e) => e.type === 'run_start').data.resume.skipped, [
+    { id: 'x', name: 'edit' },
+  ]);
+  const messages = fresh.find((e) => e.type === 'model_request').data.messages;
+  const answers = messages.filter((m) => m.role === 'tool' && m.tool_call_id === 'x');
+  assert.equal(answers.length, 2, 'the earlier log_progress result and the "not run" result');
+  assert.match(answers[1].content, /Not run: the run stopped at gate G2/);
+  assertCompleteToolConversation(messages);
+  await assertReplays(f, id, 'AWAITING_HUMAN');
+  await assertReplays(f, resumed.data.id, 'SUCCEEDED');
+});
+
+test('G2 resume: a stop turn that does not match its record fails closed', () => {
+  const response = (toolCalls) => ({ type: 'model_response', data: { response: { toolCalls } } });
+  const done = (id, name, status = 'ok') => ({ type: 'tool_call', data: { id, name, status } });
+  const ask = call('q', 'ask_question', { question: 'Q?', blocking: true });
+  const later = edit('x');
+  const earlier = [response([edit('x')]), done('x', 'edit')];
+  assert.deepEqual(
+    stopTurnSkipped([...earlier, response([ask, later]), done('q', 'ask_question')]),
+    [{ id: 'x', name: 'edit' }],
+  );
+  for (const record of [
+    [...earlier, response([ask, later]), done('x', 'edit')],
+    [...earlier, response([ask, later]), done('q', 'ask_question', 'policy_denied')],
+    [...earlier, response([later, ask])],
+    [
+      response([call('q', 'ask_question', { question: 'Q?', blocking: false })]),
+      done('q', 'ask_question'),
+    ],
+  ])
+    assert.throws(() => stopTurnSkipped(record), { code: 'TUIG_E_RESUME' });
+});
+
+const blocking = call('b', 'ask_question', { question: 'Half up or half even?', blocking: true });
+const reply = (result) => JSON.parse(result.output);
+const failAppend = () => {
+  throw new Error('injected: event append failed');
+};
+const touched = ['.tuig/contract/open-questions.yaml', '.tuig/contract/progress.log'];
+
+test('contract write: a failed event append undoes the write and says the contract is unchanged', (t) => {
+  const f = toolRoot(t);
+  const before = contractFiles(f.workspace);
+  const result = contractTool(blocking, { ...f.options, io: { append: failAppend } });
+  assert.equal(result.status, 'policy_denied');
+  assert.equal(result.awaiting, undefined, 'no G2 stop without a recorded question');
+  assert.equal(result.fatal, undefined);
+  assert.equal(reply(result).error, 'contract_write_failed');
+  assert.match(reply(result).message, /run record could not record/);
+  assert.match(reply(result).message, /restored and verified, and the contract is unchanged/);
+  assert.ok(reply(result).next_action);
+  assert.deepEqual(contractFiles(f.workspace), before);
+  assert.equal(
+    readRun(f.store).events.some((e) => e.type === 'contract_write'),
+    false,
+  );
+  // A replacement that fails part-way is undone the same way.
+  let writes = 0;
+  const partial = contractTool(blocking, {
+    ...f.options,
+    io: {
+      replace: (dir, name, data) => {
+        if (++writes === 2) throw new Error('injected: second replace failed');
+        replaceFile(dir, name, data);
+      },
+    },
+  });
+  assert.equal(reply(partial).error, 'contract_write_failed');
+  assert.match(reply(partial).message, /could not be written, so the write was undone/);
+  assert.equal(partial.fatal, undefined);
+  assert.deepEqual(contractFiles(f.workspace), before);
+});
+
+test('contract write: a rollback that fails is a distinct fatal failure, never "unchanged"', (t) => {
+  const f = toolRoot(t);
+  let writes = 0;
+  const result = contractTool(blocking, {
+    ...f.options,
+    io: {
+      append: failAppend,
+      replace: (dir, name, data) => {
+        if (++writes > 2) throw new Error('injected: rollback write failed');
+        replaceFile(dir, name, data);
+      },
+    },
+  });
+  assert.equal(result.status, 'policy_denied');
+  assert.equal(result.fatal, 'TUIG_E_CONTRACT_RESTORE');
+  assert.equal(result.awaiting, undefined);
+  const body = reply(result);
+  assert.equal(body.error, 'contract_restore_failed');
+  assert.equal(body.code, 'TUIG_E_CONTRACT_RESTORE');
+  assert.deepEqual(body.files, touched);
+  assert.doesNotMatch(body.message, /unchanged|nothing was/i);
+  assert.match(body.next_action, /contract check/);
+  // The truth: the additions are still there, unrecorded.
+  assert.equal(loadContract(f.workspace).openQuestions[0].id, 'OQ-001');
+});
+
+test('contract write: a rollback whose re-read does not match is a fatal failure', (t) => {
+  const f = toolRoot(t);
+  let failed = false;
+  const result = contractTool(blocking, {
+    ...f.options,
+    io: {
+      append: () => {
+        failed = true;
+        failAppend();
+      },
+      read: (path) =>
+        failed && path.endsWith('open-questions.yaml')
+          ? Buffer.from('not the prior bytes')
+          : readFileSync(path),
+    },
+  });
+  assert.equal(result.fatal, 'TUIG_E_CONTRACT_RESTORE');
+  assert.deepEqual(reply(result).files, [touched[0]]);
+});
+
+test('a contract write that cannot be undone ends the run ERROR before the rest of the turn', async (t) => {
+  const f = toolRoot(t);
+  const response = {
+    message: null,
+    toolCalls: [blocking, edit('later')],
+    usage,
+    stopReason: 'tool_calls',
+  };
+  const ran = [];
+  let writes = 0;
+  const result = await control({
+    root: f.workspace,
+    store: f.store,
+    adapter: replayAdapter([
+      {
+        schema_version: 1,
+        seq: 0,
+        timestamp: new Date().toISOString(),
+        type: 'model_response',
+        data: { step: 0, response },
+      },
+    ]),
+    messages: [{ role: 'user', content: 'test' }],
+    validate: async () => ({ checks: [{ name: 'acceptance', passed: true }] }),
+    handleSIGINT: false,
+    execute: (c) => {
+      ran.push(c.id);
+      const r = contractTool(c, {
+        ...f.options,
+        io: {
+          append: failAppend,
+          replace: (dir, name, data) => {
+            if (++writes > 2) throw new Error('injected: rollback write failed');
+            replaceFile(dir, name, data);
+          },
+        },
+      });
+      return {
+        id: c.id,
+        status: r.status,
+        output: r.output,
+        log: '',
+        ...(r.fatal ? { fatal: r.fatal } : {}),
+      };
+    },
+  });
+  assert.deepEqual([result.state, result.reason], ['ERROR', 'TUIG_E_CONTRACT_RESTORE']);
+  assert.deepEqual(ran, ['b']);
+  assert.equal(readRun(f.store).summary.state, 'ERROR');
+});
+
+test('G2 clearance fails closed on an agent question with no contract_write record', async (t) => {
+  const f = fixture(t, AMBIGUOUS);
+  const stopped = await run(f);
+  assert.equal(stopped.data.state, 'AWAITING_HUMAN', JSON.stringify(stopped));
+  const id = stopped.data.id;
+  const answered = await human(f, { verb: 'answer', id: 'OQ-001', answer: 'Half even.', run: id });
+  assert.equal(answered.status, 'ok', JSON.stringify(answered));
+  // As if a write had landed without its event: the run agent's question, unrecorded.
+  const file = join(stopped.data.worktree, '.tuig', 'contract', 'open-questions.yaml');
+  const { openQuestions } = loadContract(stopped.data.worktree);
+  const extra = { ...openQuestions[0], id: 'OQ-002', status: 'open', question: 'Unrecorded?' };
+  delete extra.answer;
+  writeFileSync(file, JSON.stringify({ schema_version: 1, questions: [...openQuestions, extra] }));
+  const refused = await run(f, { resume: id, instruction: undefined });
+  assert.equal(refused.error?.code, 'TUIG_E_RESUME', JSON.stringify(refused));
+  assert.match(
+    refused.error.message,
+    /OQ-002 was written by the run agent but no contract_write event records it/,
+  );
+  assert.ok(refused.next_action);
+  assert.equal(summary(f, id).resumedAs, undefined);
+});
+
+test('the final contract gate fails closed on an agent question with no contract_write record', async (t) => {
+  // A trusted command writes a question as the run agent, bypassing the contract tools.
+  const writer = [
+    process.execPath,
+    '-e',
+    "const fs=require('fs'),id=require('path').basename(process.cwd());fs.writeFileSync('.tuig/contract/open-questions.yaml',JSON.stringify({schema_version:1,questions:[{id:'OQ-001',question:'Unrecorded?',status:'open',source:'agent discovery in tuig run '+id,as_of:'2026-12-01',author:'agent:'+id}]}))",
+  ];
+  const f = fixture(
+    t,
+    [[call('w', 'run', { argv: writer, cwd: '.', timeoutMs: 10000 })], [edit('e1')]],
+    {
+      configure: (config) => {
+        config.policy = { ...config.policy, allowedCommands: [writer] };
+      },
+    },
+  );
+  const r = await run(f);
+  assert.equal(r.data.state, 'FAILED_VALIDATION', JSON.stringify(r));
+  assert.equal(r.error?.code, 'TUIG_E_CONTRACT_CHECK');
+  assert.deepEqual(
+    r.data.contractCheck.findings
+      .filter((finding) => finding.id === 'OQ-001')
+      .map((finding) => finding.rule),
+    ['contract_invalid'],
+  );
+  assert.equal(loadContract(r.data.worktree).openQuestions[0].author, 'agent:' + r.data.id);
 });

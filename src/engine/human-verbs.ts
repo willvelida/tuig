@@ -357,7 +357,7 @@ export function prepareHumanVerb(root: string, request: HumanRequest): PreparedH
   };
 }
 
-export function replaceFile(dir: string, name: string, text: string): void {
+export function replaceFile(dir: string, name: string, text: string | Uint8Array): void {
   const temp = join(dir, '.' + name + '.' + randomUUID() + '.tmp');
   try {
     writeFileSync(temp, text, { flag: 'wx' });

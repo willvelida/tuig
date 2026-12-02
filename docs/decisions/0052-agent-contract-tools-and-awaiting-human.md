@@ -44,8 +44,9 @@ run worktree's `.tuig/contract/`:
   (ADR 0051), because `tuig contract answer --run <id>` can write the same worktree files from
   another process. Under the lock the harness re-reads the contract, validates the complete
   result with the loader (including the 1 MiB limit) and checks that nothing else changes,
-  replaces files atomically, re-loads the contract and restores the previous bytes on any
-  failure. YAML edits go through the document model, so comments and existing items stay.
+  replaces files atomically, re-loads the contract and records the event (see "Write
+  transaction" below). YAML edits go through the document model, so comments and existing
+  items stay.
 - Each successful write records a `contract_write` event (tool, files, new IDs, any conflict
   and `gate: G2` for a blocking question), so replay reproduces it.
 - Like `abort_with_reason`, the tools bypass the policy check and work in every mode, including
@@ -54,6 +55,45 @@ run worktree's `.tuig/contract/`:
 
 Raw file edits to `.tuig/contract/**` are unchanged: they ask for approval interactively and are
 denied non-interactively, and reads of `.tuig` stay refused.
+
+### Write transaction
+
+The `contract_write` event is part of the write, because G2 clearance and the final contract
+gate read it (ADR 0053). Under the lock, the harness captures the exact prior bytes of every file
+it will touch, replaces the files, re-loads the contract and only then appends the event. The
+event goes last because an event without the files would claim questions that do not exist,
+while files without an event are undone below; writing the event first would need a second
+"committed" event, which a failing record could not write either.
+
+If anything fails after the first replacement (a replacement, the re-load or the event append),
+the harness writes back the prior bytes of every touched file and re-reads each one to compare
+the bytes. The result is honest:
+
+- Restoration verified: a structured `contract_write_failed` error that says the write was undone
+  and the contract is unchanged (naming the run record when the append failed), with a
+  `next_action`. The run continues; a blocking question that was undone does not stop it.
+- Restoration not verified: a distinct `contract_restore_failed` error naming the files, with
+  `code: TUIG_E_CONTRACT_RESTORE` and a `next_action`. The tool result is fatal: the controller
+  ends the run at once as `ERROR` with reason `TUIG_E_CONTRACT_RESTORE` (later calls in the batch
+  are not run), the `tool_call` event records `fatal` so replay reproduces the stop, and the run
+  envelope carries `TUIG_E_CONTRACT_RESTORE` with its fix. It never reports success or "nothing
+  changed".
+- "Nothing was written" is reported only for failures before the first replacement (validation,
+  capturing the prior bytes, the lock).
+
+An append that fails after writing a complete line (for example, at `fsync`) can leave an event
+for a write that was undone. That errs closed: G2 clearance then reports the question as missing
+from the worktree contract.
+
+Files the run agent changed without a record (a crash between the replacement and the append, or
+any other writer using the agent's author) are caught at the two points that trust the events:
+a question in the run worktree contract whose `author` is `agent:<id>` for this run or a run it
+resumed, and that no `contract_write` event of those runs lists, blocks G2 clearance
+(`TUIG_E_RESUME`) and is a `contract_invalid` finding in the final contract gate, so the run
+cannot succeed until a human reviews it.
+
+The file and record operations of a write are injectable through a test-only `io` option of
+`contractTool`; `executeTool` never passes it.
 
 ### Context
 

@@ -31,11 +31,17 @@ still bound to the main repository.
 
 **Continuing.** No checkpoint is restored. The conversation is rebuilt from the event log up to
 the end of the stop turn, and each call the stop skipped in that turn gets a "Not run" tool
-result. `run_start.resume` records `previous: AWAITING_HUMAN`, the next turn, `gate: G2`, the
-questions, an empty `discarded` list and the `skipped` calls, so a later resume of the resumed
+result. Model adapters guarantee call IDs are unique only within one response, so skipped calls
+are found by position within the stop turn, never by ID across the run: the `tool_call` events
+after the last `model_response` must be, in order and by ID and name, a prefix of that response's
+calls ending with a successful blocking `ask_question`; the remaining calls are the skipped ones.
+A record of any other shape fails closed with `TUIG_E_RESUME`. `run_start.resume` records
+`previous: AWAITING_HUMAN`, the next turn, `gate: G2`, the questions, an empty `discarded` list
+and the `skipped` calls, so a later resume of the resumed
 run rebuilds the same conversation. The contract excerpt is rebuilt from the worktree, so the
 agent sees the answers. Final validation then checks the worktree contract as usual: proposed
-items need no receipt; answered questions need one.
+items need no receipt; answered questions need one. G2 clearance and final validation also fail
+closed on a question the run's agent wrote without a `contract_write` record (ADR 0052).
 
 **Monologue rule.** Unchanged. A G2 stop always ends through an explicit, successful
 `ask_question` call with `blocking: true`, which ends the run before the stuck detector sees

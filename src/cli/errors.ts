@@ -39,6 +39,11 @@ export const ERRORS = {
       'The receipt was recorded, but a contract file could not be replaced; the receipt is the authority.',
     fix: `Make sure .tuig/contract/ and the file named in the message are writable, then run the same command again to complete the contract edit and progress.log event. ${CLI_NAME} contract check and ${CLI_NAME} gate status show what is recorded.`,
   },
+  TUIG_E_CONTRACT_RESTORE: {
+    message:
+      'An agent contract tool write failed and the previous run worktree contract could not be restored and verified; the run stopped with ERROR.',
+    fix: `Do not resume this run. Inspect the failing contract tool result in ${CLI_NAME} runs show <id>, restore the .tuig/contract/ files it names in the run worktree from the run's last checkpoint commit, run ${CLI_NAME} contract check there, then start a new run.`,
+  },
   TUIG_E_HUMAN_REQUIRED: {
     message: 'This command records a human decision and needs a person at a terminal.',
     fix: `Run it in an interactive terminal and confirm, or, for reviewed non-interactive use only, set TUIG_HUMAN_CI=1 (exactly). Agents must ask the human instead.`,

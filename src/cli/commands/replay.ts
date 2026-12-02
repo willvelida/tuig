@@ -197,6 +197,8 @@ export async function replayRun(id: string, cwd = process.cwd()): Promise<Envelo
           call.arguments.blocking === true
         )
           value.awaiting = 'G2';
+        // The recorded fail-closed stop of a contract write that could not be undone.
+        if (outcome.data.fatal === 'TUIG_E_CONTRACT_RESTORE') value.fatal = outcome.data.fatal;
         cancelAtBoundary();
         return value;
       },

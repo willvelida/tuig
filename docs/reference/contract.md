@@ -381,8 +381,12 @@ The harness allocates IDs and sets `author: agent:<run-id>`, a `source` naming t
 never write `acceptance.json`, never edit an existing item and never answer a question.
 Conflicting proposals (one that `supersedes` an item, or a requirement whose title matches a live
 requirement with a different statement) are kept, and the harness adds an open question that
-relates both. Every write holds the receipt lock, is validated with the loader before anything
-is replaced, and is undone if the contract does not re-load. Without a contract the tools
+relates both. Every write holds the receipt lock and is validated with the loader before anything
+is replaced. If the files cannot be replaced, the contract does not re-load or the
+`contract_write` event cannot be recorded, the write is undone and the restored bytes are
+checked; if that check fails, the run ends as `ERROR` with `TUIG_E_CONTRACT_RESTORE`. A question
+written as the run's agent without a `contract_write` event blocks the G2 resume and fails final
+validation. Without a contract the tools
 return a `contract_missing` error. Raw edits to `.tuig/contract/**` with the file tools still
 need approval and are denied non-interactively.
 

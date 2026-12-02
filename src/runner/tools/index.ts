@@ -93,6 +93,8 @@ export type ToolResult = {
   aborted?: string;
   /** A blocking ask_question was recorded: the run ends at this gate (ADR 0052). */
   awaiting?: 'G2';
+  /** A harness failure the run cannot continue past: the run ends ERROR with this code (ADR 0052). */
+  fatal?: 'TUIG_E_CONTRACT_RESTORE';
 };
 export function untrusted(source: string, value: string): string {
   // Escape the delimiter alphabet, so data cannot forge a closing trust boundary.
@@ -173,7 +175,8 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
   let status: ToolResult['status'] = 'ok',
     output = '',
     aborted: string | undefined,
-    awaiting: ToolResult['awaiting'];
+    awaiting: ToolResult['awaiting'],
+    fatal: ToolResult['fatal'];
   const validate = Object.hasOwn(validators, call.name) ? validators[call.name] : undefined;
   const refusal = contractRefusal(call.name, call.arguments);
   if (refusal !== undefined) {
@@ -414,6 +417,7 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
             status = result.status;
             output = result.output;
             awaiting = result.awaiting;
+            fatal = result.fatal;
           }
       }
     } catch (error) {
@@ -444,8 +448,10 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
     status,
     output: result.output,
     log,
+    ...(fatal !== undefined ? { fatal } : {}),
   });
   if (aborted !== undefined) result.aborted = aborted;
   if (awaiting !== undefined) result.awaiting = awaiting;
+  if (fatal !== undefined) result.fatal = fatal;
   return result;
 }

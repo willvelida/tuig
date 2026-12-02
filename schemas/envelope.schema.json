@@ -46,6 +46,7 @@
             "TUIG_E_CONTRACT_CHANGED",
             "TUIG_E_CONTRACT_TOO_LARGE",
             "TUIG_E_CONTRACT_WRITE",
+            "TUIG_E_CONTRACT_RESTORE",
             "TUIG_E_HUMAN_REQUIRED",
             "TUIG_E_HUMAN_DECLINED",
             "TUIG_E_RECEIPT",

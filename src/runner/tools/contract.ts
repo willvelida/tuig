@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { isSeq } from 'yaml';
 import { appendEvent, type RecordStore } from '../../engine/record.js';
@@ -135,6 +136,21 @@ export type ContractToolResult = {
   output: string;
   /** Set when a blocking ask_question was recorded: the run stops at this gate. */
   awaiting?: 'G2';
+  /** Set when a failed write could not be undone: the run ends ERROR (fail closed). */
+  fatal?: 'TUIG_E_CONTRACT_RESTORE';
+};
+/** The file and record operations of one contract write. */
+export type ContractWriteIo = {
+  read: (path: string) => Buffer;
+  replace: (dir: string, name: string, data: string | Uint8Array) => void;
+  append: (store: RecordStore, type: 'contract_write', data: Record<string, unknown>) => void;
+};
+const IO: ContractWriteIo = {
+  read: (path) => readFileSync(path),
+  replace: replaceFile,
+  append: (store, type, data) => {
+    appendEvent(store, type, data);
+  },
 };
 export type ContractToolOptions = {
   /** The run worktree whose .tuig/contract/ the tools write. */
@@ -144,11 +160,63 @@ export type ContractToolOptions = {
   receiptFile?: string;
   lock?: ReceiptLockOptions;
   now?: () => Date;
+  /**
+   * Test seam for failure injection: replaces the file and record operations. executeTool never
+   * passes it, so production calls always use the real operations.
+   */
+  io?: Partial<ContractWriteIo>;
 };
 
 const failure = (error: string, message: string, next_action: string): ContractToolResult => ({
   status: 'policy_denied',
   output: JSON.stringify({ error, message, next_action }),
+});
+
+/**
+ * Writes back the prior bytes of every touched file, then re-reads each one and compares the
+ * bytes. Returns the contract-relative paths that are not verified as restored.
+ */
+function restore(
+  dir: string,
+  written: readonly ContractFileKey[],
+  prior: ReadonlyMap<ContractFileKey, Buffer>,
+  io: ContractWriteIo,
+): string[] {
+  const unrestored: string[] = [];
+  for (const key of [...written].reverse()) {
+    const name = CONTRACT_FILES[key];
+    const bytes = prior.get(key)!;
+    let restored = false;
+    try {
+      io.replace(dir, name, bytes);
+      restored = io.read(join(dir, name)).equals(bytes);
+    } catch {
+      restored = false;
+    }
+    if (!restored) unrestored.push(CONTRACT_DIR + '/' + name);
+  }
+  return unrestored.reverse();
+}
+
+/** The fail-closed result when a failed write could not be undone (ADR 0052). */
+const restoreFailed = (files: string[]): ContractToolResult => ({
+  status: 'policy_denied',
+  output: JSON.stringify({
+    error: 'contract_restore_failed',
+    code: 'TUIG_E_CONTRACT_RESTORE',
+    message:
+      'The contract write failed and the previous content of ' +
+      files.join(', ') +
+      ' could not be restored and verified, so the run worktree contract may hold changes that the run record does not show. The run stops with ERROR.',
+    files,
+    next_action:
+      'Stop. A human restores ' +
+      files.join(', ') +
+      " in the run worktree from the run's last checkpoint commit and runs " +
+      CLI_NAME +
+      ' contract check before starting a new run.',
+  }),
+  fatal: 'TUIG_E_CONTRACT_RESTORE',
 });
 
 export function isContractTool(name: string): name is ContractToolName {
@@ -396,13 +464,16 @@ function plan(
 /**
  * Runs one validated contract tool call. Under the user-level receipt lock it re-reads the
  * worktree contract, plans the additions, validates the complete result with the loader and its
- * size limits, replaces the files atomically and re-loads the contract, restoring the previous
- * bytes on any failure (fail closed).
+ * size limits, replaces the files atomically, re-loads the contract and records the
+ * contract_write event. A failure at any point after the first replacement (the event append
+ * included) restores the exact prior bytes of every touched file and verifies them by re-reading;
+ * if that cannot be verified the result is fatal and the run ends ERROR (ADR 0052).
  */
 export function contractTool(
   call: { id: string; name: ContractToolName; arguments: Record<string, unknown> },
   options: ContractToolOptions,
 ): ContractToolResult {
+  const io: ContractWriteIo = { ...IO, ...options.io };
   const runId = basename(options.store.directory);
   const at = (options.now ?? (() => new Date()))().toISOString();
   const provenance = {
@@ -449,38 +520,59 @@ export function contractTool(
           'Shorten the input or ask the human to archive old progress.log entries, then retry.',
         );
       }
+      // The exact prior bytes of every file the write touches, so a failure restores them.
+      const prior = new Map<ContractFileKey, Buffer>();
+      try {
+        for (const key of keys) {
+          const bytes = io.read(join(dir, CONTRACT_FILES[key]));
+          if (bytes.toString('utf8') !== loaded.sources[key])
+            throw new Error('changed while it was read');
+          prior.set(key, bytes);
+        }
+      } catch {
+        return failure(
+          'contract_unchanged',
+          'Nothing was written: the current contract files could not be captured for rollback.',
+          'Retry the call; if it fails again, tell the human ' +
+            CONTRACT_DIR +
+            '/ is not readable and continue without contract tools.',
+        );
+      }
       const written: ContractFileKey[] = [];
-      const restore = () => {
-        for (const key of written)
-          try {
-            replaceFile(dir, CONTRACT_FILES[key], loaded.sources[key]);
-          } catch {
-            // Reported below; the loader check fails closed on the next call.
-          }
-      };
+      let recording = false;
       try {
         for (const key of keys) {
           written.push(key);
-          replaceFile(dir, CONTRACT_FILES[key], planned.changes[key]!);
+          io.replace(dir, CONTRACT_FILES[key], planned.changes[key]!);
         }
         if (canonicalJson(readContract(options.root).contract) !== canonicalJson(planned.expected))
           throw new Error('re-read mismatch');
+        // The event is part of the write: G2 clearance and the final gate read it (ADR 0052).
+        recording = true;
+        io.append(options.store, 'contract_write', {
+          id: call.id,
+          tool: call.name,
+          files: keys.map((key) => CONTRACT_DIR + '/' + CONTRACT_FILES[key]),
+          items: planned.items,
+          ...(planned.conflict ? { conflict: planned.conflict } : {}),
+          ...(call.name === 'ask_question' && call.arguments.blocking === true
+            ? { gate: 'G2' }
+            : {}),
+        });
       } catch {
-        restore();
+        const unrestored = restore(dir, written, prior, io);
+        if (unrestored.length) return restoreFailed(unrestored);
         return failure(
           'contract_write_failed',
-          'The contract could not be written; previous content was restored.',
-          'Tell the human ' + CONTRACT_DIR + '/ could not be written, then continue or stop.',
+          (recording
+            ? 'The run record could not record the contract write, so it was undone'
+            : 'The contract could not be written, so the write was undone') +
+            ': the previous content of every touched file was restored and verified, and the contract is unchanged.',
+          'Tell the human ' +
+            (recording ? 'the run record' : CONTRACT_DIR + '/') +
+            ' could not be written, then continue without contract tools or use abort_with_reason.',
         );
       }
-      appendEvent(options.store, 'contract_write', {
-        id: call.id,
-        tool: call.name,
-        files: keys.map((key) => CONTRACT_DIR + '/' + CONTRACT_FILES[key]),
-        items: planned.items,
-        ...(planned.conflict ? { conflict: planned.conflict } : {}),
-        ...(call.name === 'ask_question' && call.arguments.blocking === true ? { gate: 'G2' } : {}),
-      });
       return {
         status: 'ok',
         output: JSON.stringify({

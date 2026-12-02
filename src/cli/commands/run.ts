@@ -42,7 +42,14 @@ import {
   restoreCheckpoint,
   type Workspace,
 } from '../../engine/workspace.js';
-import { g2NextAction, g2Problems, raisedQuestions, resumePoint } from '../../runner/resume.js';
+import {
+  g2NextAction,
+  g2Problems,
+  raisedQuestions,
+  resumePoint,
+  unrecordedQuestions,
+} from '../../runner/resume.js';
+import { CONTRACT_DIR, CONTRACT_FILES, readContract } from '../../engine/contract.js';
 import { contractExcerpt } from '../../runner/contract-excerpt.js';
 import {
   approveTests,
@@ -55,7 +62,12 @@ import {
 } from '../../engine/protected-tests.js';
 import { finalOracle, loadOracle, type Oracle, type TaskVerdict } from '../../engine/oracle.js';
 import { secretGate, SECRET_GATE_FIX, type SecretGateResult } from '../../engine/secret-gate.js';
-import { finalContractCheck, type ContractCheckResult } from '../../engine/contract-check.js';
+import {
+  checkContract,
+  finalContractCheck,
+  type ContractCheckResult,
+  type ContractFinding,
+} from '../../engine/contract-check.js';
 import { loadReceiptStore } from '../../engine/receipts.js';
 import {
   workspaceIdentity,
@@ -237,7 +249,7 @@ export async function runCommand(options: {
       verifyWorkspace(workspace, savedIdentity!);
       if (point.gate) {
         // G2 is cleared only by answers with receipts for the main repository (ADR 0053).
-        const problems = g2Problems(root, workspace.path, point.gate.questions);
+        const problems = g2Problems(root, workspace.path, point.from, point.gate.questions);
         if (problems.length)
           throw Object.assign(
             codedError(
@@ -427,6 +439,18 @@ export async function runCommand(options: {
               // Receipts are bound to the main repository, never the run worktree (ADR 0051).
               loadReceiptStore(root),
             );
+            const unrecorded = contractResult
+              ? unrecordedWorktreeQuestions(root, workspace.path, id)
+              : [];
+            if (unrecorded.length)
+              // An agent question without a contract_write record fails closed (ADR 0052).
+              contractResult = checkContract(workspace.path, {
+                checks: checkConfig.checks.map((check) => check.name),
+                hiddenChecks: oracle?.checks ?? [],
+                required: true,
+                receipts: loadReceiptStore(root),
+                inputFindings: unrecorded,
+              });
             if (contractResult) {
               appendEvent(store, 'contract_check', contractResult);
               if (contractResult.result !== 'pass')
@@ -563,7 +587,12 @@ export async function runCommand(options: {
             'TUIG_E_CONTRACT_CHECK',
             `Contract traceability check failed with ${contractResult.findingCount} finding(s).`,
           )
-        : undefined;
+        : !protectionError &&
+            result.state === 'ERROR' &&
+            result.reason === 'TUIG_E_CONTRACT_RESTORE'
+          ? // A contract tool could not undo a failed write (ADR 0052).
+            cliError('TUIG_E_CONTRACT_RESTORE')
+          : undefined;
     return result.state === 'SUCCEEDED'
       ? envelope('run', data, { status: 'ok' })
       : envelope('run', data, {
@@ -588,6 +617,41 @@ export async function runCommand(options: {
 import { appendEvent, type RecordStore } from '../../engine/record.js';
 function appendCheckIntent(store: RecordStore, check: Check): number {
   return appendEvent(store, 'tool_intent', { name: 'acceptance_check', argv: check.argv }).seq;
+}
+/**
+ * Final-gate findings for questions in the run worktree contract that this run's agent (or a run
+ * it resumed) wrote without a contract_write record (ADR 0052). An unloadable contract is left to
+ * the contract check itself; unreadable run records fail closed.
+ */
+function unrecordedWorktreeQuestions(
+  repository: string,
+  worktree: string,
+  id: string,
+): ContractFinding[] {
+  const file = CONTRACT_DIR + '/' + CONTRACT_FILES.openQuestions;
+  let questions;
+  try {
+    questions = readContract(worktree).contract.openQuestions;
+  } catch {
+    return [];
+  }
+  try {
+    return unrecordedQuestions(repository, id, questions).map((question) => ({
+      rule: 'contract_invalid',
+      file,
+      id: question,
+      message:
+        'was written by the run agent but no contract_write event records it; a human must review it',
+    }));
+  } catch {
+    return [
+      {
+        rule: 'contract_invalid',
+        file,
+        message: 'the run records could not be read to confirm the agent-written questions',
+      },
+    ];
+  }
 }
 /** Remove a run's worktree, keeping tuig/run-<id> with any uncommitted final state. */
 export function cleanupRun(id: string, cwd = process.cwd()): Envelope {

@@ -272,6 +272,11 @@ export async function control(
                 ...toolContext,
               });
           conversation.push(toolMessage(call.id, result.output, result.log));
+          if (result.fatal !== undefined) {
+            // A contract write that could not be undone (ADR 0052): fail closed, never continue.
+            move('error', result.fatal);
+            break;
+          }
           if (result.aborted !== undefined) {
             move('abort', result.aborted);
             break;

@@ -87,25 +87,20 @@ export function g2NextAction(id: string, questions: string[]): string {
 
 /** Questions a run raised through its contract tools, from its own events (ADR 0053). */
 export function raisedQuestions(events: RunEvent[]): string[] {
-  return [
-    ...new Set(
-      events
-        .filter((event) => event.type === 'contract_write' && Array.isArray(event.data.items))
-        .flatMap((event) => event.data.items as unknown[])
-        .filter((item): item is string => typeof item === 'string' && /^OQ-[0-9]{3,}$/.test(item)),
-    ),
-  ];
+  return [...new Set(raisedItems(events).filter((item) => /^OQ-[0-9]{3,}$/.test(item)))];
 }
 
 /**
  * Why gate G2 is not cleared for questions in the run worktree's contract, or an empty list.
  * Each question must be answered there and have a valid answer receipt for the main repository
  * (ADR 0051), whose receipts are loaded by default; a G2 gate approval is neither required nor
- * sufficient (ADR 0053).
+ * sufficient (ADR 0053). A question the run's agent wrote without a contract_write record also
+ * blocks clearance (ADR 0052).
  */
 export function g2Problems(
   repository: string,
   worktree: string,
+  run: string,
   questions: string[],
   receipts: ReceiptStore = loadReceiptStore(repository),
 ): string[] {
@@ -116,13 +111,99 @@ export function g2Problems(
   } catch {
     return ['the run worktree contract cannot be loaded'];
   }
-  return questions.flatMap((id) => {
-    const question = contract.openQuestions.find((item) => item.id === id);
-    if (!question) return [id + ' is missing from the run worktree contract'];
-    if (question.status !== 'answered') return [id + ' is ' + question.status];
-    const problem = receiptProblem(receipts, 'question', id, 'answered', answerHash(question));
-    return problem ? [id + ' answer ' + problem] : [];
-  });
+  let unrecorded: string[];
+  try {
+    unrecorded = unrecordedQuestions(repository, run, contract.openQuestions).map(
+      (id) => id + ' was written by the run agent but no contract_write event records it',
+    );
+  } catch {
+    return ['the run records cannot be read'];
+  }
+  return [
+    ...unrecorded,
+    ...questions.flatMap((id) => {
+      const question = contract.openQuestions.find((item) => item.id === id);
+      if (!question) return [id + ' is missing from the run worktree contract'];
+      if (question.status !== 'answered') return [id + ' is ' + question.status];
+      const problem = receiptProblem(receipts, 'question', id, 'answered', answerHash(question));
+      return problem ? [id + ' answer ' + problem] : [];
+    }),
+  ];
+}
+
+/**
+ * The calls of the G2 stop turn that never ran. Call IDs are unique only within one model
+ * response, so executed calls are matched by position within the stop turn: the tool_call events
+ * after the last model_response are, in order, a prefix of that response's calls ending with the
+ * blocking ask_question; the rest were skipped. Any other shape fails closed.
+ */
+export function stopTurnSkipped(events: RunEvent[]): { id: string; name: string }[] {
+  let at = events.length - 1;
+  while (at >= 0 && events[at]!.type !== 'model_response') at--;
+  const response = at >= 0 ? (events[at]!.data.response as ModelResponse | undefined) : undefined;
+  const calls = response?.toolCalls ?? [];
+  const executed = events.slice(at + 1).filter((event) => event.type === 'tool_call');
+  const stop = calls[executed.length - 1];
+  if (
+    !executed.length ||
+    executed.length > calls.length ||
+    executed.some((event, index) => {
+      const call = calls[index]!;
+      return event.data.id !== call.id || event.data.name !== call.name;
+    }) ||
+    stop?.name !== 'ask_question' ||
+    stop.arguments.blocking !== true ||
+    executed.at(-1)!.data.status !== 'ok'
+  )
+    throw codedError(
+      'TUIG_E_RESUME',
+      'The run record does not show a blocking ask_question ending its last model turn, so the G2 stop cannot be resumed safely.',
+    );
+  return calls.slice(executed.length).map((call) => ({ id: call.id, name: call.name }));
+}
+
+/**
+ * Contract write items and agent authors of run `id` and of the runs it resumed, from their
+ * records (ADR 0053).
+ */
+function chainWrites(root: string, id: string): { authors: Set<string>; items: Set<string> } {
+  const authors = new Set<string>();
+  const items = new Set<string>();
+  let current: string | undefined = id;
+  for (let depth = 0; current !== undefined; depth++) {
+    if (depth > 100) throw codedError('TUIG_E_RESUME', 'Resume chain is too long.');
+    const { events } = readRun(existingRecord(root, current));
+    authors.add('agent:' + current);
+    for (const item of raisedItems(events)) items.add(item);
+    const resumed = events.find((event) => event.type === 'run_start')?.data.resume as
+      { from?: unknown } | undefined;
+    current = typeof resumed?.from === 'string' ? resumed.from : undefined;
+  }
+  return { authors, items };
+}
+
+function raisedItems(events: RunEvent[]): string[] {
+  return events
+    .filter((event) => event.type === 'contract_write' && Array.isArray(event.data.items))
+    .flatMap((event) => event.data.items as unknown[])
+    .filter((item): item is string => typeof item === 'string');
+}
+
+/**
+ * Questions in `questions` authored by run `id`'s agent, or by a run it resumed, that no
+ * contract_write event of those runs records. A contract tool write is recorded before it is
+ * reported, so such a question means an unrecorded write; G2 clearance and the final contract
+ * gate fail closed on it (ADR 0052).
+ */
+export function unrecordedQuestions(
+  root: string,
+  id: string,
+  questions: readonly { id: string; author?: string }[],
+): string[] {
+  const { authors, items } = chainWrites(root, id);
+  return questions
+    .filter((question) => authors.has(question.author ?? '') && !items.has(question.id))
+    .map((question) => question.id);
 }
 
 /**
@@ -223,14 +304,7 @@ export function resumePoint(root: string, id: string): ResumePoint {
     // proposals and the human's answer (ADR 0053).
     const requests = run.events.filter((event) => event.type === 'model_request');
     const turn = Math.max(...requests.map((event) => Number(event.data.step))) + 1;
-    const response = [...run.events].reverse().find((event) => event.type === 'model_response')
-      ?.data.response as ModelResponse | undefined;
-    const done = new Set(
-      run.events.filter((event) => event.type === 'tool_call').map((event) => event.data.id),
-    );
-    const skipped = (response?.toolCalls ?? [])
-      .filter((call) => !done.has(call.id))
-      .map((call) => ({ id: call.id, name: call.name }));
+    const skipped = stopTurnSkipped(run.events);
     const rebuilt = history(root, id, turn);
     return {
       from: id,
