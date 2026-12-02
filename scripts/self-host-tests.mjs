@@ -49,6 +49,9 @@ const WEIGHTS = {
   'secret-gate.test.mjs': 54,
   'self-host.test.mjs': 35,
   'setup-review.test.mjs': 23,
+  // Step 4.5: 45.7 s wall on native Windows, scaled by the 1.45 Windows-to-WSL ratio measured
+  // the same day on init.test.mjs and doctor.test.mjs; re-measure on WSL when convenient.
+  'skills.test.mjs': 31,
   'source-baseline.test.mjs': 0,
   'subprocess.test.mjs': 7,
   'tamper.test.mjs': 31,

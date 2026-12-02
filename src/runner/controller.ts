@@ -8,6 +8,7 @@ import { budgets, preflight, afterResponse, type Budgets, type Totals } from './
 import { transition, TERMINAL, type State, type StateEvent } from './states.js';
 import { executeTool, TOOL_DEFINITIONS, untrusted, type ToolResult } from './tools/index.js';
 import { assemble } from './context.js';
+import { ACTIVATE_SKILL_DEFINITION } from './tools/skills.js';
 import type { Check } from '../checks/config.js';
 import type { Diagnostic } from '../checks/parsers.js';
 import { actionEntry, stuckDetector } from './stuck.js';
@@ -56,6 +57,11 @@ export type ControllerOptions = {
   resume?: { conversation: Message[]; totals: Totals; repaired?: Record<string, number> };
   /** Extra run_start fields, such as the workspace identity. */
   start?: Record<string, unknown>;
+  /**
+   * Agent Skills, decided once at run start (ADR 0055): skill metadata joins the stable prefix
+   * and activate_skill joins the tools, reading from `root` (the main repository).
+   */
+  skills?: { root: string; metadata: string };
 };
 export type ToolContext = { approve?: (request: ApprovalRequest) => ApprovalDecision };
 /** Conversation entries, shared with resume so a rebuilt history is byte-identical. */
@@ -190,6 +196,9 @@ export async function control(
   move('start');
   // Approval suspends the run in AWAITING_APPROVAL until the approver decides.
   const approver = options.approver;
+  const runTools = options.skills
+    ? [...TOOL_DEFINITIONS, ACTIVATE_SKILL_DEFINITION]
+    : TOOL_DEFINITIONS;
   const toolContext: ToolContext = approver
     ? {
         approve(request) {
@@ -217,9 +226,10 @@ export async function control(
                 ...options.context,
                 conversation,
                 preserveHistory: adapter.historyMode === 'append-only',
+                ...(options.skills ? { tools: runTools, skills: options.skills.metadata } : {}),
               })
             : [...options.messages, ...conversation];
-        const tools = options.tools ? options.tools() : TOOL_DEFINITIONS;
+        const tools = options.tools ? options.tools() : runTools;
         response = await adapter.complete({ step, messages, tools, signal });
       } catch (error) {
         if (signal.aborted) {
@@ -268,6 +278,7 @@ export async function control(
                 allowedCommands: options.allowedCommands ?? [],
                 ...(options.checks ? { checks: options.checks } : {}),
                 ...(options.protectedTests ? { protectedTests: options.protectedTests } : {}),
+                ...(options.skills ? { skillsRoot: options.skills.root } : {}),
                 ...(options.policy ?? {}),
                 ...toolContext,
               });

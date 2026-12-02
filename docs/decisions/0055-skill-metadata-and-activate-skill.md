@@ -1,0 +1,52 @@
+# Skill metadata in the stable prefix and the activate_skill tool
+
+- Status: Accepted
+- Date: 2026-12-02
+- Partially supersedes: ADR 0024 (stable prefix contents)
+
+## Context
+
+ADR 0024 fixes the stable prefix as the system instructions, the tool schemas and the escaped
+AGENTS material. Agent Skills (ADR 0054) are useful only if the model knows they exist, but
+their bodies should cost context only when needed and must never run unverified. Agents cannot
+read `.agents/` (`src/runner/tools/paths.ts`). The owner decided on 2026-12-02 (Q2) that skills
+are offered only when the skills lock lists at least one skill, decided once at run start, and
+that runs without skills keep exactly the earlier prefix and tools.
+
+## Decision
+
+**When.** At run start (and at the start of a resumed run), the harness reads
+`.tuig/skills.lock.json` and the skills from the main repository root, like `AGENTS.md`, never
+from the run worktree the agent can change. When the lock exists and lists at least one skill,
+the run offers skills; otherwise nothing changes. The decision is made once, so the prefix is
+the same before and after a skill is activated. `run_start` records the offered skill names.
+
+**Prefix.** With skills, the stable prefix is the system instructions, the tool schemas with
+`activate_skill` appended last, the escaped AGENTS material, one fixed harness line saying that
+only names and descriptions are listed and that `activate_skill` loads a skill, and a
+`<untrusted source="repository:skills">` block with one `- name: description` line (whitespace
+collapsed) per skill whose hash matches the lock and whose frontmatter is valid. Skill bodies
+are never part of the prefix or the task message. Without skills the prefix and the tool list
+are byte-identical to ADR 0024 and ADR 0052.
+
+**Tool.** `activate_skill` takes `{ name }` (a valid skill name). On every call it re-reads the
+lock and the skill from the main repository root, checks the LF-normalised sha256 and the
+frontmatter, and returns `Skill <name>:` followed by the body without frontmatter. The output
+is wrapped as untrusted tool output like every tool result. A skill that is not in the lock, is
+missing, does not match its hash or has invalid frontmatter is refused: status
+`policy_denied`, a `policy_denied` event with rule `skill-lock`, and a reason that points to
+`tuig skills diff`; no body text is returned. The tool only reads verified harness state, so,
+like the contract tools (ADR 0052), it bypasses the policy check and works in every mode. In a
+run without skills the tool does not exist and a call fails schema validation.
+
+**Edits.** Writes to `.agents/**` and `AGENTS.md` keep their protected-path rules
+(`agent-skills`, `agent-instructions`): they ask for approval interactively and are denied
+non-interactively. Even an approved edit in the run worktree does not change what
+`activate_skill` returns, which comes from the main repository and its lock.
+
+## Consequences
+
+This partially supersedes ADR 0024: when the skills lock lists a skill, the prefix also holds
+the skill metadata block and the `activate_skill` schema. Everything else in ADR 0024 holds.
+Replay uses the recorded tools and messages, so older records replay unchanged. No schema
+change is needed: `run_start` data is open and `policy_denied` already exists.

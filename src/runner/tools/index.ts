@@ -18,6 +18,7 @@ import {
 import type { ReceiptLockOptions } from '../../engine/receipts.js';
 import { isProtectedTest } from '../../engine/protected-tests.js';
 import { GIT_SUBCOMMANDS, gitTool, type GitSubcommand } from './git.js';
+import { ACTIVATE_SKILL_SCHEMA, activateSkillTool } from './skills.js';
 import { resolveTarget, workspacePath } from './paths.js';
 import type { Sandbox } from '../../sandbox/index.js';
 import { realpathSync, readFileSync, writeFileSync } from 'node:fs';
@@ -77,6 +78,10 @@ const ajv = new Ajv({ strict: true });
 const validators = Object.fromEntries(
   Object.entries(TOOL_SCHEMAS).map(([name, value]) => [name, ajv.compile(value)]),
 );
+// Offered only with a skills lock (ADR 0055), so it is not in TOOL_SCHEMAS.
+const activateSkillValidator = ajv.compile(
+  ACTIVATE_SKILL_SCHEMA,
+) as unknown as (typeof validators)[string];
 export type ToolResult = {
   id: string;
   status:
@@ -129,6 +134,11 @@ export type ToolOptions = {
   /** User-level receipt store whose lock contract tools take (ADR 0051); defaults to the user's. */
   receiptFile?: string;
   receiptLock?: ReceiptLockOptions;
+  /**
+   * Main repository root whose `.tuig/skills.lock.json` lists skills. Set only when the run
+   * offers activate_skill (ADR 0055); otherwise the tool does not exist.
+   */
+  skillsRoot?: string;
 };
 function lineCount(text: string): number {
   return text === '' ? 0 : text.split('\n').length;
@@ -177,7 +187,11 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
     aborted: string | undefined,
     awaiting: ToolResult['awaiting'],
     fatal: ToolResult['fatal'];
-  const validate = Object.hasOwn(validators, call.name) ? validators[call.name] : undefined;
+  const validate = Object.hasOwn(validators, call.name)
+    ? validators[call.name]
+    : call.name === 'activate_skill' && options.skillsRoot !== undefined
+      ? activateSkillValidator
+      : undefined;
   const refusal = contractRefusal(call.name, call.arguments);
   if (refusal !== undefined) {
     // Harness- or human-owned contract fields are refused by name, never silently dropped.
@@ -401,6 +415,21 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
           aborted = abortWithReason(args.reason as string);
           output = aborted;
           break;
+        case 'activate_skill': {
+          // Read-only harness tool: like contract tools it bypasses the policy check, and it
+          // re-verifies the skill's hash against the lock on every call (ADR 0055).
+          const result = activateSkillTool(options.skillsRoot!, args.name as string);
+          status = result.status;
+          output = result.output;
+          if (status === 'policy_denied')
+            appendEvent(options.store, 'policy_denied', {
+              id: call.id,
+              tool: call.name,
+              rule: 'skill-lock',
+              reason: output,
+            });
+          break;
+        }
         default:
           // Contract tools write only through the harness, so like abort_with_reason they
           // bypass the policy check and work in every mode (ADR 0052).

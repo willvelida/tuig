@@ -6,6 +6,7 @@ import { cliError } from '../errors.js';
 import { CLI_NAME } from '../name.js';
 import { detectSandbox, sandboxSpec, sandboxPrerequisiteError } from '../../sandbox/index.js';
 import { selfHostConfig, verifySelfHost } from '../../engine/self-host.js';
+import { SKILLS_LOCK, skillStates } from '../../engine/skills.js';
 import {
   git,
   repositoryIdentity,
@@ -162,6 +163,29 @@ export function doctor(
   } catch (cause) {
     const error = cliError('TUIG_E_CONFIG', cause instanceof Error ? cause.message : String(cause));
     return envelope('doctor', { checks }, { status: 'error', error, next_action: error.fix });
+  }
+  // Hashes and frontmatter only: skills are never loaded or run by doctor (ADR 0018, ADR 0054).
+  const skillsFix =
+    'Review the drift with ' +
+    CLI_NAME +
+    ' skills diff; restore the locked SKILL.md, or have a human remove the skill directory and run ' +
+    CLI_NAME +
+    ' init.';
+  try {
+    const states = skillStates(root);
+    const drift = states?.filter((state) => state.status !== 'ok') ?? [];
+    add(
+      'skills',
+      drift.length === 0,
+      states === undefined
+        ? 'No skills installed; run ' + CLI_NAME + ' init.'
+        : drift.length
+          ? drift.map((state) => state.name + ': ' + state.status + '.').join(' ')
+          : states.length + ' skill(s) match ' + SKILLS_LOCK + '.',
+      skillsFix,
+    );
+  } catch (cause) {
+    add('skills', false, cause instanceof Error ? cause.message : String(cause), skillsFix);
   }
   const failed = checks.filter((check) => !check.ok);
   if (failed.length) {

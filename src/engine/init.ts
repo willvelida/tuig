@@ -9,8 +9,11 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { git } from './repository-state.js';
-import { TEMPLATES } from './templates.js';
-export const templateVersion = 1;
+import { GITIGNORE_ENTRIES, TEMPLATE_VERSION, TEMPLATES } from './templates.js';
+import { SKILLS_LOCK, skillHash, validateSkillLock, type SkillLockEntry } from './skills.js';
+/** Version recorded for files init creates now; existing lock entries keep theirs (ADR 0054). */
+export const templateVersion = TEMPLATE_VERSION;
+const SKILL_FILE = /^\.agents\/skills\/([^/]+)\/SKILL\.md$/;
 function safe(root: string, relative: string): string {
   const parts = relative.split('/');
   let file = root;
@@ -41,13 +44,24 @@ export function templateDiff(
     };
   });
 }
+/**
+ * Scaffolds missing files. `tuig init` passes `skills: true` to install the bundled Agent Skills
+ * and pin them in the skills lock; programmatic fixture and measurement callers leave it off so
+ * their prompts stay as frozen (ADR 0054).
+ */
 export function initialize(
   cwd: string,
   writeAgents = false,
+  options: { skills?: boolean } = {},
 ): { created: string[]; preserved: string[]; proposal: string; conflicts: string[] } {
   const root = realpathSync(git(['rev-parse', '--show-toplevel'], cwd));
   // Validate every path before making changes, including generated bookkeeping.
-  for (const path of [...Object.keys(TEMPLATES), '.gitignore', '.tuig/template.lock.json'])
+  for (const path of [
+    ...Object.keys(TEMPLATES),
+    '.gitignore',
+    '.tuig/template.lock.json',
+    SKILLS_LOCK,
+  ])
     safe(root, path);
   const lockPath = safe(root, '.tuig/template.lock.json');
   let files: Record<string, { templateVersion: number; sha256: string }> = {};
@@ -64,11 +78,24 @@ export function initialize(
       throw new Error('Invalid template lock; repair it before init.');
     files = lock.files;
   }
+  const skillsLockPath = safe(root, SKILLS_LOCK);
+  let skills: SkillLockEntry[] = [];
+  let skillsOriginal: string | undefined;
+  if (options.skills && existsSync(skillsLockPath)) {
+    skillsOriginal = readFileSync(skillsLockPath, 'utf8');
+    try {
+      skills = validateSkillLock(JSON.parse(skillsOriginal)).skills;
+    } catch {
+      throw new Error('Invalid skills lock; repair it before init.');
+    }
+  }
   const created: string[] = [],
     preserved: string[] = [],
     conflicts: string[] = [];
   for (const [relative, content] of Object.entries(TEMPLATES)) {
     if (relative === 'AGENTS.md' && !writeAgents) continue;
+    const skill = SKILL_FILE.exec(relative)?.[1];
+    if (skill !== undefined && !options.skills) continue;
     const file = safe(root, relative);
     if (existsSync(file)) {
       const current = readFileSync(file, 'utf8');
@@ -77,20 +104,34 @@ export function initialize(
         files[relative] = { templateVersion, sha256: hash(readFileSync(file, 'utf8')) };
       } else {
         preserved.push(relative);
-        if (relative === 'AGENTS.md' ? !current.includes(content.trim()) : current !== content)
-          conflicts.push(relative);
+        const same =
+          skill !== undefined
+            ? skillHash(current) === skillHash(content)
+            : relative === 'AGENTS.md'
+              ? current.includes(content.trim())
+              : current === content;
+        if (!same) conflicts.push(relative);
+        // An unpinned skill whose bytes are exactly the bundled ones is pinned; nothing else is.
+        else if (skill !== undefined && !skills.some((entry) => entry.name === skill))
+          skills = [...skills, { name: skill, templateVersion, sha256: skillHash(content) }];
       }
     } else {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, content, { flag: 'wx' });
       created.push(relative);
       files[relative] = { templateVersion, sha256: hash(content) };
+      // Only skills init installed are pinned; existing entries are never rewritten otherwise.
+      if (skill !== undefined)
+        skills = [
+          ...skills.filter((entry) => entry.name !== skill),
+          { name: skill, templateVersion, sha256: skillHash(content) },
+        ];
     }
   }
   const ignore = safe(root, '.gitignore');
   let current = existsSync(ignore) ? readFileSync(ignore, 'utf8') : '';
   const lines = current.split(/\r?\n/);
-  const missing = ['.tuig/runs/', '.tuig/temp/'].filter(
+  const missing = GITIGNORE_ENTRIES.filter(
     (line) => !lines.includes(line) && !lines.includes('/' + line),
   );
   if (missing.length) {
@@ -100,5 +141,10 @@ export function initialize(
   const lock = JSON.stringify({ schema_version: 1, files }, null, 2) + '\n';
   mkdirSync(dirname(lockPath), { recursive: true });
   if (original !== lock) writeFileSync(lockPath, lock);
+  if (skillsOriginal !== undefined || skills.length) {
+    skills.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const skillsLock = JSON.stringify({ schema_version: 1, skills }, null, 2) + '\n';
+    if (skillsOriginal !== skillsLock) writeFileSync(skillsLockPath, skillsLock);
+  }
   return { created, preserved, conflicts, proposal: TEMPLATES['AGENTS.md'] ?? '' };
 }

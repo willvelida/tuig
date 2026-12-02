@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline/promises';
-import { initialize, templateDiff } from './engine/init.js';
 import { trustRepository } from './engine/trust.js';
 import { repositoryIdentity } from './engine/repository-state.js';
 import { CLI_NAME, VERSION } from './cli/name.js';
@@ -9,7 +8,6 @@ import { envelope, EXIT_CODES, type Envelope } from './cli/envelope.js';
 import { cliError } from './cli/errors.js';
 import { outputMode, render, type OutputMode } from './cli/output.js';
 import { DOCS } from './docs/bundled.js';
-import { doctor } from './cli/commands/doctor.js';
 import { BUILD_IDENTITY } from './cli/build-identity.js';
 
 let mode: OutputMode = 'json';
@@ -77,7 +75,7 @@ if (process.exitCode === undefined) {
             {
               usage:
                 CLI_NAME +
-                ' [--help | --version | agents-start-here | docs get <topic> | doctor | checks [--json] [--binary-under-test <path>] | init [--write-agents-md] | trust | template diff | run <task-id> | run --instruction <text> | run --resume <id> | runs show <id> | runs replay <id> --adapter replay | runs cleanup <id> | contract check [--task <id>] | contract accept <REQ-id> | contract reject <REQ-id> | contract answer [--run <id>] <OQ-id> <answer> | gate approve <G1-G4> | gate status]',
+                ' [--help | --version | agents-start-here | docs get <topic> | doctor | checks [--json] [--binary-under-test <path>] | init [--write-agents-md] | trust | template diff | skills diff | run <task-id> | run --instruction <text> | run --resume <id> | runs show <id> | runs replay <id> --adapter replay | runs cleanup <id> | contract check [--task <id>] | contract accept <REQ-id> | contract reject <REQ-id> | contract answer [--run <id>] <OQ-id> <answer> | gate approve <G1-G4> | gate status]',
             },
             { status: 'ok' },
           );
@@ -95,8 +93,11 @@ if (process.exitCode === undefined) {
         );
       }
     } else if (verb === 'init' && positionals.length === 1) {
+      // Init, template diff and doctor load skill validation (yaml) lazily, so the docs verbs
+      // keep working from dist/ alone (ADR 0018).
+      const { initialize } = await import('./engine/init.js');
       try {
-        const data = initialize(process.cwd(), values['write-agents-md']);
+        const data = initialize(process.cwd(), values['write-agents-md'], { skills: true });
         result = data.conflicts.length
           ? envelope('init', data, {
               status: 'degraded',
@@ -111,7 +112,11 @@ if (process.exitCode === undefined) {
         result = envelope('init', {}, { status: 'error', error, next_action: error.fix });
       }
     } else if (verb === 'template' && operation === 'diff' && positionals.length === 2) {
+      const { templateDiff } = await import('./engine/init.js');
       result = envelope('template diff', { files: templateDiff(process.cwd()) }, { status: 'ok' });
+    } else if (verb === 'skills' && operation === 'diff' && positionals.length === 2) {
+      const { skillsDiffCommand } = await import('./cli/commands/skills.js');
+      result = skillsDiffCommand(process.cwd());
     } else if (verb === 'trust' && positionals.length === 1) {
       let approved = process.env.TUIG_TRUST_CI === '1';
       if (!approved && process.stdin.isTTY && process.stderr.isTTY) {
@@ -221,6 +226,7 @@ if (process.exitCode === undefined) {
       const { checksCommand } = await import('./cli/commands/checks.js');
       result = await checksCommand(process.cwd(), values['binary-under-test']);
     } else if (verb === 'doctor' && positionals.length === 1) {
+      const { doctor } = await import('./cli/commands/doctor.js');
       result = doctor();
     } else {
       throw new Error('Unknown command or unexpected arguments.');
