@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseDocument } from 'yaml';
+import { isMap, isScalar, parseDocument } from 'yaml';
 import { git } from './repository-state.js';
 import { TEMPLATES } from './templates.js';
 
@@ -41,6 +41,11 @@ export function skillHash(content: string | Buffer): string {
 
 const length = (value: string): number => Array.from(value).length;
 
+/** True for a YAML mapping node whose keys are all string scalars (`1: x` has a number key). */
+const stringKeys = (node: unknown): boolean =>
+  isMap(node) &&
+  node.items.every((pair) => isScalar(pair.key) && typeof pair.key.value === 'string');
+
 /** Validates one `SKILL.md` in the Agent Skills format; `directory` is its parent folder name. */
 export function parseSkill(
   content: string,
@@ -59,7 +64,8 @@ export function parseSkill(
   const errors: string[] = [];
   for (const key of Object.keys(fields))
     if (!FIELDS.has(key)) errors.push('Unknown frontmatter field: ' + key + '.');
-  const { name, description, compatibility } = fields;
+  const { name, description, compatibility, license, metadata } = fields;
+  const allowedTools = fields['allowed-tools'];
   if (typeof name !== 'string' || !name) errors.push('name is required.');
   else {
     if (length(name) > SKILL_LIMITS.name)
@@ -79,6 +85,19 @@ export function parseSkill(
     errors.push(
       'compatibility must be a string of at most ' + SKILL_LIMITS.compatibility + ' characters.',
     );
+  if (license !== undefined && typeof license !== 'string')
+    errors.push('license must be a string.');
+  if (allowedTools !== undefined && typeof allowedTools !== 'string')
+    errors.push('allowed-tools must be a string.');
+  if (
+    metadata !== undefined &&
+    (!metadata ||
+      typeof metadata !== 'object' ||
+      Array.isArray(metadata) ||
+      Object.values(metadata).some((item) => typeof item !== 'string') ||
+      !stringKeys(document.get('metadata', true)))
+  )
+    errors.push('metadata must be a mapping of string keys to string values.');
   if (errors.length) return { errors };
   return {
     skill: {

@@ -187,6 +187,44 @@ test('frontmatter validator rejects over-length and misnamed skills', () => {
   assert.notEqual(skillHash(text.replaceAll('\n', '\r')), sha(text));
 });
 
+test('frontmatter validator checks the types of license, compatibility, metadata and allowed-tools', () => {
+  const ok = { name: 'tuig-plan', description: 'Plans.' };
+  const full = {
+    ...ok,
+    license: 'MIT',
+    compatibility: 'c'.repeat(500),
+    metadata: { author: 'tuig', version: '1' },
+    'allowed-tools': 'Bash(git:*) Read',
+  };
+  assert.deepEqual(parseSkill(frontmatter(full), 'tuig-plan').errors, []);
+  const cases = [
+    [{ ...ok, license: 123 }, /license must be a string/],
+    [{ ...ok, license: ['MIT'] }, /license must be a string/],
+    [{ ...ok, license: null }, /license must be a string/],
+    [{ ...ok, 'allowed-tools': ['Read'] }, /allowed-tools must be a string/],
+    [{ ...ok, 'allowed-tools': true }, /allowed-tools must be a string/],
+    [{ ...ok, metadata: ['x'] }, /metadata must be a mapping/],
+    [{ ...ok, metadata: 'x' }, /metadata must be a mapping/],
+    [{ ...ok, metadata: null }, /metadata must be a mapping/],
+    [{ ...ok, metadata: { version: 1 } }, /metadata must be a mapping/],
+    [{ ...ok, metadata: { nested: { a: 'b' } } }, /metadata must be a mapping/],
+    [{ ...ok, metadata: { list: ['a'] } }, /metadata must be a mapping/],
+    [{ ...ok, compatibility: 7 }, /compatibility must be a string of at most 500/],
+    [{ ...ok, compatibility: 'c'.repeat(501) }, /compatibility must be a string of at most 500/],
+  ];
+  for (const [fields, error] of cases)
+    assert.match(
+      parseSkill(frontmatter(fields), 'tuig-plan').errors.join(' '),
+      error,
+      JSON.stringify(fields),
+    );
+  // A non-string YAML key is rejected even though JavaScript would stringify it.
+  const numberKey = '---\nname: tuig-plan\ndescription: d\nmetadata:\n  1: one\n---\n\nBody.\n';
+  assert.match(parseSkill(numberKey, 'tuig-plan').errors.join(' '), /metadata must be a mapping/);
+  const quotedKey = '---\nname: tuig-plan\ndescription: d\nmetadata:\n  "1": one\n---\n\nBody.\n';
+  assert.deepEqual(parseSkill(quotedKey, 'tuig-plan').errors, []);
+});
+
 test('fresh CLI init installs skills, pins them and un-ignores progress.log; re-init is idempotent', (t) => {
   const f = repository(t);
   writeFileSync(join(f.repo, '.gitignore'), '*.log\ncustom/');
