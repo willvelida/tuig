@@ -71,7 +71,7 @@ export const ERRORS = {
   },
   TUIG_E_RESUME: {
     message: 'Run cannot be resumed.',
-    fix: 'Resume only cancelled or interrupted runs that have a checkpoint and were not resumed already; inspect with tuig runs show <id>.',
+    fix: 'Resume only cancelled or interrupted runs that have a checkpoint and were not resumed already, or a run awaiting a human at gate G2 once a human has answered its questions with tuig contract answer --run <id>; inspect with tuig runs show <id>.',
   },
   TUIG_E_SANDBOX: {
     message: 'A working OS sandbox is required for this mode but none is available.',

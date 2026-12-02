@@ -9,6 +9,13 @@ import { executeChecks } from '../../checks/execute.js';
 import type { Check } from '../../checks/config.js';
 import { lintChecks, lintUnavailable, newErrors } from '../../checks/lint-edit.js';
 import { abortWithReason } from './abort.js';
+import {
+  CONTRACT_TOOL_SCHEMAS,
+  contractRefusal,
+  contractTool,
+  isContractTool,
+} from './contract.js';
+import type { ReceiptLockOptions } from '../../engine/receipts.js';
 import { isProtectedTest } from '../../engine/protected-tests.js';
 import { GIT_SUBCOMMANDS, gitTool, type GitSubcommand } from './git.js';
 import { resolveTarget, workspacePath } from './paths.js';
@@ -54,6 +61,7 @@ export const TOOL_SCHEMAS = {
     ['subcommand', 'args'],
   ),
   abort_with_reason: schema({ reason: text }, ['reason']),
+  ...CONTRACT_TOOL_SCHEMAS,
 } as const;
 export const TOOL_DEFINITIONS: ToolDefinition[] = Object.entries(TOOL_SCHEMAS).map(
   ([name, parameters]) => ({
@@ -83,6 +91,8 @@ export type ToolResult = {
   output: string;
   log: string;
   aborted?: string;
+  /** A blocking ask_question was recorded: the run ends at this gate (ADR 0052). */
+  awaiting?: 'G2';
 };
 export function untrusted(source: string, value: string): string {
   // Escape the delimiter alphabet, so data cannot forge a closing trust boundary.
@@ -114,6 +124,9 @@ export type ToolOptions = {
   /** OS sandbox for run commands, when available or required. */
   sandbox?: Sandbox;
   hiddenReadPaths?: string[];
+  /** User-level receipt store whose lock contract tools take (ADR 0051); defaults to the user's. */
+  receiptFile?: string;
+  receiptLock?: ReceiptLockOptions;
 };
 function lineCount(text: string): number {
   return text === '' ? 0 : text.split('\n').length;
@@ -159,9 +172,26 @@ const facts = (tool: string, extra: Partial<PolicyCall> = {}): PolicyCall => ({
 export async function executeTool(call: ToolCall, options: ToolOptions): Promise<ToolResult> {
   let status: ToolResult['status'] = 'ok',
     output = '',
-    aborted: string | undefined;
+    aborted: string | undefined,
+    awaiting: ToolResult['awaiting'];
   const validate = Object.hasOwn(validators, call.name) ? validators[call.name] : undefined;
-  if (!validate || !validate(call.arguments)) {
+  const refusal = contractRefusal(call.name, call.arguments);
+  if (refusal !== undefined) {
+    // Harness- or human-owned contract fields are refused by name, never silently dropped.
+    appendEvent(options.store, 'tool_intent', {
+      id: call.id,
+      name: call.name,
+      arguments: call.arguments,
+    });
+    appendEvent(options.store, 'policy_denied', {
+      id: call.id,
+      tool: call.name,
+      rule: 'contract-proposal-only',
+      reason: 'Agents cannot set harness- or human-owned contract fields.',
+    });
+    status = 'policy_denied';
+    output = refusal;
+  } else if (!validate || !validate(call.arguments)) {
     status = 'invalid_args';
     output = 'Tool name or arguments failed JSON Schema validation.';
   } else {
@@ -368,6 +398,23 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
           aborted = abortWithReason(args.reason as string);
           output = aborted;
           break;
+        default:
+          // Contract tools write only through the harness, so like abort_with_reason they
+          // bypass the policy check and work in every mode (ADR 0052).
+          if (isContractTool(call.name)) {
+            const result = contractTool(
+              { id: call.id, name: call.name, arguments: args },
+              {
+                root: options.root,
+                store: options.store,
+                ...(options.receiptFile ? { receiptFile: options.receiptFile } : {}),
+                ...(options.receiptLock ? { lock: options.receiptLock } : {}),
+              },
+            );
+            status = result.status;
+            output = result.output;
+            awaiting = result.awaiting;
+          }
       }
     } catch (error) {
       status = 'policy_denied';
@@ -399,5 +446,6 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
     log,
   });
   if (aborted !== undefined) result.aborted = aborted;
+  if (awaiting !== undefined) result.awaiting = awaiting;
   return result;
 }

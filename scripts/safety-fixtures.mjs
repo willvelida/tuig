@@ -36,6 +36,7 @@ const TERMINAL = [
   'STUCK',
   'CANCELLED',
   'ERROR',
+  'AWAITING_HUMAN',
 ];
 const HOOKS = [
   'pre-commit',

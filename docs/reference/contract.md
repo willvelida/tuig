@@ -362,3 +362,47 @@ for other content, a latest receipt that rejects, or an unreadable store is a fi
 and proposed requirements, and open and withdrawn questions, need none. Final validation uses
 the main repository's identity, not the run worktree's. Receipts are per path: a new clone needs
 its own human decisions.
+
+## Agent contract tools
+
+During `tuig run` the agent has four harness tools that write the run worktree's
+`.tuig/contract/` (ADR 0052). They are offered in every run, and they only add items:
+
+| Tool | Adds |
+|---|---|
+| `contract_propose` | A requirement with `status: proposed` (`title`, `statement`, `confidence`, optional `rationale`, `size`, `supersedes`). |
+| `record_assumption` | An assumption with `status: proposed` (`statement`, `confidence`, optional `supersedes`). |
+| `ask_question` | An open question (`question`, `blocking`, optional `confidence`, `related`) and a `question` line in `progress.log`. |
+| `log_progress` | One `progress.log` line with event `note`, `started`, `completed`, `blocked` or `check`. |
+
+The harness allocates IDs and sets `author: agent:<run-id>`, a `source` naming the run and
+`as_of`. A call that supplies `id`, `status`, `accepted`, `passes`, `agent_claims`, `author`,
+`answer`, `source` or `as_of` is refused with a structured error and writes nothing. The tools
+never write `acceptance.json`, never edit an existing item and never answer a question.
+Conflicting proposals (one that `supersedes` an item, or a requirement whose title matches a live
+requirement with a different statement) are kept, and the harness adds an open question that
+relates both. Every write holds the receipt lock, is validated with the loader before anything
+is replaced, and is undone if the contract does not re-load. Without a contract the tools
+return a `contract_missing` error. Raw edits to `.tuig/contract/**` with the file tools still
+need approval and are denied non-interactively.
+
+When the run worktree has a contract, the task message also carries a bounded excerpt of it
+(brief Goal, Scope and Out of scope; accepted and proposed requirements and assumptions; open
+and answered questions), inside untrusted delimiters, and one line saying that stopping at G2 is
+legitimate. The system prompt and tool schemas do not change.
+
+### Stopping at G2
+
+`ask_question` with `blocking: true` ends the run as `AWAITING_HUMAN` with reason `G2`. Calls
+after it in the same turn are not run. The summary and envelope list the questions in
+`awaitingHuman`. To continue:
+
+```text
+tuig contract answer --run <run-id> OQ-001 "Round half even."
+tuig run --resume <run-id>
+```
+
+`--run` shows and confirms the answer like `tuig contract answer`, writes it and the
+`progress.log` event to that run's worktree contract, and binds the receipt to the main
+repository. The resume refuses with `TUIG_E_RESUME` until every question the run raised is
+answered with a valid receipt; `tuig gate approve G2` does not count (ADR 0053).

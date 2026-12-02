@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { CLI_NAME } from '../name.js';
 import { budgets } from '../../runner/budgets.js';
 import { envelope, type Envelope } from '../envelope.js';
-import { cliError, ERRORS, type ErrorCode } from '../errors.js';
+import { cliError, codedError, ERRORS, type ErrorCode } from '../errors.js';
 import {
   git,
   isTrusted,
@@ -42,7 +42,8 @@ import {
   restoreCheckpoint,
   type Workspace,
 } from '../../engine/workspace.js';
-import { resumePoint } from '../../runner/resume.js';
+import { g2NextAction, g2Problems, raisedQuestions, resumePoint } from '../../runner/resume.js';
+import { contractExcerpt } from '../../runner/contract-excerpt.js';
 import {
   approveTests,
   protectedTests,
@@ -98,7 +99,17 @@ export function commandFailure(command: string, error: unknown): Envelope {
   const diagnostic =
     error instanceof ProtectionError
       ? { code: error.code, message: error.message, fix: error.fix }
-      : cliError(code);
+      : code === 'TUIG_E_RESUME' && error instanceof Error
+        ? // Resume refusals say why and, for a G2 stop, exactly what the human does next.
+          {
+            code,
+            message: error.message || ERRORS[code].message,
+            fix:
+              typeof (error as { fix?: unknown }).fix === 'string'
+                ? String((error as { fix?: unknown }).fix)
+                : ERRORS[code].fix,
+          }
+        : cliError(code);
   return envelope(
     command,
     {},
@@ -224,7 +235,18 @@ export async function runCommand(options: {
     if (point) {
       workspace = openWorkspace(root, point.workspace.id, point.workspace.base);
       verifyWorkspace(workspace, savedIdentity!);
-      restoreCheckpoint(workspace, point.checkpoint.ref);
+      if (point.gate) {
+        // G2 is cleared only by answers with receipts for the main repository (ADR 0053).
+        const problems = g2Problems(root, workspace.path, point.gate.questions);
+        if (problems.length)
+          throw Object.assign(
+            codedError(
+              'TUIG_E_RESUME',
+              'Run is awaiting a human at gate G2: ' + problems.join('; ') + '.',
+            ),
+            { fix: g2NextAction(point.from, point.gate.questions) },
+          );
+      } else restoreCheckpoint(workspace, point.checkpoint.ref);
     } else workspace = createWorkspace(root, id);
     for (const check of checkConfig.checks)
       check.argv = check.argv.map((arg) =>
@@ -291,6 +313,7 @@ export async function runCommand(options: {
     const agents = existsSync(join(root, 'AGENTS.md'))
       ? readFileSync(join(root, 'AGENTS.md'), 'utf8')
       : '';
+    const excerpt = contractExcerpt(workspace.path);
     let taskVerdict: TaskVerdict = { verdict: 'not_evaluated', source: 'hidden_oracle' };
     let protectionError: ReturnType<typeof cliError> | undefined;
     // Stays undefined when the gate is not applicable, so nothing is recorded (ADR 0049).
@@ -324,6 +347,13 @@ export async function runCommand(options: {
                 discarded: point.discarded,
                 totals: point.totals,
                 repaired: point.repaired,
+                ...(point.gate
+                  ? {
+                      gate: point.gate.gate,
+                      questions: point.gate.questions,
+                      skipped: point.gate.skipped,
+                    }
+                  : {}),
               },
             }
           : {}),
@@ -350,7 +380,12 @@ export async function runCommand(options: {
       },
       adapter,
       messages: [],
-      context: { agents, instruction },
+      context: {
+        agents,
+        instruction,
+        // Built from the worktree at (re)start, so a resumed run sees the human's answers.
+        ...(excerpt === undefined ? {} : { contract: excerpt }),
+      },
       limits: config.budgets ?? {},
       allowedCommands:
         config.policy?.allowedCommands ?? checkConfig.checks.map((check) => check.argv),
@@ -454,6 +489,10 @@ export async function runCommand(options: {
     });
     const summary = readRun(store).summary as Record<string, unknown>;
     const location = { branch, base: workspace.base, worktree: workspace.path };
+    const awaitingHuman =
+      result.state === 'AWAITING_HUMAN'
+        ? { gate: 'G2' as const, questions: raisedQuestions(readRun(store).events) }
+        : undefined;
     const selfHost = pin
       ? {
           ...pin,
@@ -499,6 +538,7 @@ export async function runCommand(options: {
       setup,
       secretGate: secretResult,
       ...(contractResult ? { contractCheck: contractResult } : {}),
+      ...(awaitingHuman ? { awaitingHuman } : {}),
       ...(selfHost ? { selfHost } : {}),
       ...(protectionError ? { protectionError } : {}),
       testTamperAttempts: readRun(store)
@@ -514,6 +554,7 @@ export async function runCommand(options: {
       setup,
       secretGate: secretResult,
       ...(contractResult ? { contractCheck: contractResult } : {}),
+      ...(awaitingHuman ? { awaitingHuman } : {}),
       ...(protectionError ? { protectionError } : {}),
     };
     const contractError =
@@ -535,6 +576,7 @@ export async function runCommand(options: {
           next_action:
             protectionError?.fix ??
             contractError?.fix ??
+            (awaitingHuman ? g2NextAction(id, awaitingHuman.questions) : undefined) ??
             'Inspect ' + CLI_NAME + ' runs show ' + id,
         });
   } catch (error) {

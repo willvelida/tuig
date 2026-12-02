@@ -1152,7 +1152,8 @@ test(
 test('human verbs are not agent tools', () => {
   for (const name of Object.keys(TOOL_SCHEMAS))
     assert.equal(
-      /accept|reject|answer|approve|gate|contract|receipt|trust/i.test(name),
+      name !== 'contract_propose' &&
+        /accept|reject|answer|approve|gate|contract|receipt|trust/i.test(name),
       false,
       name,
     );

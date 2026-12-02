@@ -5,6 +5,23 @@
     "tool_call_status": {
       "description": "Known tool_call statuses; data remains open for legacy and future records.",
       "enum": ["ok", "invalid_args", "policy_denied", "nonzero_exit", "timeout", "cancelled", "lint_rejected", "lint_failed"]
+    },
+    "run_state": {
+      "description": "Known run states for state_transition and run_end data. AWAITING_HUMAN (reason G2) ends a run stopped by a blocking ask_question; it resumes once a human answers (ADR 0052, ADR 0053).",
+      "enum": ["PENDING", "RUNNING", "AWAITING_APPROVAL", "PAUSED", "VALIDATING", "REPAIRING", "SUCCEEDED", "FAILED_VALIDATION", "ABORTED_BY_AGENT", "BUDGET_EXCEEDED", "STUCK", "CANCELLED", "ERROR", "AWAITING_HUMAN"]
+    },
+    "contract_write": {
+      "description": "data of a contract_write event: one harness-mediated agent contract tool write (ADR 0052).",
+      "type": "object",
+      "required": ["id", "tool", "files", "items"],
+      "properties": {
+        "id": { "type": "string" },
+        "tool": { "enum": ["contract_propose", "ask_question", "record_assumption", "log_progress"] },
+        "files": { "type": "array", "items": { "type": "string" } },
+        "items": { "type": "array", "items": { "type": "string" } },
+        "conflict": { "type": "object" },
+        "gate": { "const": "G2" }
+      }
     }
   },
   "type": "object",
@@ -42,6 +59,7 @@
         "oracle_result",
         "secret_gate",
         "contract_check",
+        "contract_write",
         "approval_requested",
         "approval_decided",
         "policy_denied",

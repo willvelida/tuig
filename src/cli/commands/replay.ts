@@ -170,6 +170,8 @@ export async function replayRun(id: string, cwd = process.cwd()): Promise<Envelo
           context.approve(next()!.data.request as ApprovalRequest);
         }
         if (next()?.type === 'policy_denied') appendEvent(store, 'policy_denied', next()!.data);
+        while (next()?.type === 'contract_write')
+          appendEvent(store, 'contract_write', next()!.data);
         const outcome = next();
         if (
           outcome?.type !== 'tool_call' ||
@@ -188,6 +190,13 @@ export async function replayRun(id: string, cwd = process.cwd()): Promise<Envelo
         };
         if (call.name === 'abort_with_reason' && value.status === 'ok')
           value.aborted = String(call.arguments.reason);
+        // The recorded G2 stop (ADR 0052): a blocking question that was written.
+        if (
+          call.name === 'ask_question' &&
+          value.status === 'ok' &&
+          call.arguments.blocking === true
+        )
+          value.awaiting = 'G2';
         cancelAtBoundary();
         return value;
       },

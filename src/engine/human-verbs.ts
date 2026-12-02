@@ -14,6 +14,9 @@ import {
   type ContractSources,
 } from './contract.js';
 import { repositoryIdentity } from './repository-state.js';
+import { existingRecord, readRun } from './record.js';
+import { openWorkspace } from './workspace.js';
+import { CLI_NAME } from '../cli/name.js';
 import {
   answerHash,
   canonicalJson,
@@ -45,11 +48,14 @@ import {
  */
 export type HumanRequest =
   | { verb: 'accept' | 'reject'; id: string }
-  | { verb: 'answer'; id: string; answer: string }
+  /** run: answer in that run's worktree contract; the receipt still binds the main repository. */
+  | { verb: 'answer'; id: string; answer: string; run?: string }
   | { verb: 'approve'; gate: string };
 type EditKey = 'requirements' | 'openQuestions';
 export type PreparedHumanVerb = {
   root: string;
+  /** Where the contract is read and written: root, or a run worktree for answer --run (ADR 0053). */
+  contractRoot: string;
   identity: RepositoryIdentity;
   kind: ReceiptKind;
   id: string;
@@ -112,7 +118,7 @@ export function literal(value: unknown): string {
 }
 
 /** Same safe YAML 1.2 options as the loader (ADR 0046). */
-function yamlDocument(source: string) {
+export function yamlDocument(source: string) {
   return parseDocument(source.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'), {
     version: '1.2',
     schema: 'core',
@@ -190,11 +196,37 @@ function findIndex(items: readonly { id: string }[], id: string, pattern: RegExp
   return index;
 }
 
+/** The worktree of run id in root, which must still be that run's worktree. */
+function runWorktree(root: string, run: string): string {
+  const refuse = () =>
+    codedError(
+      'TUIG_E_USAGE',
+      `Run ${literal(run)} does not exist or has no usable worktree; check ${CLI_NAME} runs show <id>.`,
+    );
+  let workspace: { id?: unknown; base?: unknown } | undefined;
+  try {
+    const start = readRun(existingRecord(root, run)).events.find(
+      (event) => event.type === 'run_start',
+    );
+    workspace = start?.data.workspace as typeof workspace;
+  } catch {
+    throw refuse();
+  }
+  if (typeof workspace?.id !== 'string' || typeof workspace.base !== 'string') throw refuse();
+  try {
+    return openWorkspace(root, workspace.id, workspace.base).path;
+  } catch {
+    throw refuse();
+  }
+}
+
 /** Reads and validates root's contract and computes what the human is asked to confirm. */
 export function prepareHumanVerb(root: string, request: HumanRequest): PreparedHumanVerb {
   const identity = repositoryIdentity(root);
-  const { contract, sources } = readContract(identity.path);
-  const base = { root: identity.path, identity, sources };
+  const run = request.verb === 'answer' ? request.run : undefined;
+  const contractRoot = run === undefined ? identity.path : runWorktree(identity.path, run);
+  const { contract, sources } = readContract(contractRoot);
+  const base = { root: identity.path, contractRoot, identity, sources };
   if (request.verb === 'accept' || request.verb === 'reject') {
     const index = findIndex(contract.requirements, request.id, /^REQ-[0-9]{3,}$/);
     const requirement = contract.requirements[index]!;
@@ -287,7 +319,11 @@ export function prepareHumanVerb(root: string, request: HumanRequest): PreparedH
       ...(edit ? { edit } : {}),
       display: display(
         identity,
-        `answer question ${question.id}: sets status answered and the answer below in ${CONTRACT_DIR}/${CONTRACT_FILES.openQuestions} (now ${question.status})`,
+        `answer question ${question.id}: sets status answered and the answer below in ${
+          run === undefined
+            ? CONTRACT_DIR + '/' + CONTRACT_FILES.openQuestions
+            : `the worktree contract of run ${literal(run)} (${literal(contractRoot)})`
+        } (now ${question.status})`,
         fieldLines(bound),
         fieldLines(context),
         sha256,
@@ -321,7 +357,7 @@ export function prepareHumanVerb(root: string, request: HumanRequest): PreparedH
   };
 }
 
-function replaceFile(dir: string, name: string, text: string): void {
+export function replaceFile(dir: string, name: string, text: string): void {
   const temp = join(dir, '.' + name + '.' + randomUUID() + '.tmp');
   try {
     writeFileSync(temp, text, { flag: 'wx' });
@@ -336,7 +372,7 @@ function replaceFile(dir: string, name: string, text: string): void {
 }
 
 /** Refuses text over the loader's per-file limit, so a write never makes the contract unreadable. */
-function checkContractSize(name: string, text: string): void {
+export function checkContractSize(name: string, text: string): void {
   if (Buffer.byteLength(text, 'utf8') > MAX_CONTRACT_FILE_BYTES)
     throw codedError(
       'TUIG_E_CONTRACT_TOO_LARGE',
@@ -367,7 +403,7 @@ export function commitHumanVerb(
     if (!sameRepository(repositoryIdentity(prepared.root), prepared.identity)) throw changed();
     let current: ContractSources;
     try {
-      current = readContract(prepared.root).sources;
+      current = readContract(prepared.contractRoot).sources;
     } catch {
       throw changed();
     }
@@ -394,7 +430,7 @@ export function commitHumanVerb(
     const writeReceipt = stageReceipts([receipt], options.file, lock);
     // A receipt that is not stored stops the verb here, before the contract is edited.
     writeReceipt();
-    const dir = join(prepared.root, ...CONTRACT_DIR.split('/'));
+    const dir = join(prepared.contractRoot, ...CONTRACT_DIR.split('/'));
     let changedFile: string | null = null;
     if (prepared.edit) {
       replaceFile(dir, CONTRACT_FILES[prepared.edit.key], prepared.edit.text);

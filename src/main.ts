@@ -38,6 +38,7 @@ if (process.exitCode === undefined) {
         resume: { type: 'string' },
         adapter: { type: 'string' },
         task: { type: 'string' },
+        run: { type: 'string' },
       },
     });
     const [verb, operation, topic] = positionals;
@@ -62,6 +63,8 @@ if (process.exitCode === undefined) {
       throw new Error('--adapter is only valid with runs replay.');
     if (values.task !== undefined && !(verb === 'contract' && operation === 'check'))
       throw new Error('--task is only valid with contract check.');
+    if (values.run !== undefined && !(verb === 'contract' && operation === 'answer'))
+      throw new Error('--run is only valid with contract answer.');
     if (values['write-agents-md'] && verb !== 'init')
       throw new Error('--write-agents-md is only valid with init.');
     if (values.version || values.help || positionals.length === 0) {
@@ -74,7 +77,7 @@ if (process.exitCode === undefined) {
             {
               usage:
                 CLI_NAME +
-                ' [--help | --version | agents-start-here | docs get <topic> | doctor | checks [--json] [--binary-under-test <path>] | init [--write-agents-md] | trust | template diff | run <task-id> | run --instruction <text> | run --resume <id> | runs show <id> | runs replay <id> --adapter replay | runs cleanup <id> | contract check [--task <id>] | contract accept <REQ-id> | contract reject <REQ-id> | contract answer <OQ-id> <answer> | gate approve <G1-G4> | gate status]',
+                ' [--help | --version | agents-start-here | docs get <topic> | doctor | checks [--json] [--binary-under-test <path>] | init [--write-agents-md] | trust | template diff | run <task-id> | run --instruction <text> | run --resume <id> | runs show <id> | runs replay <id> --adapter replay | runs cleanup <id> | contract check [--task <id>] | contract accept <REQ-id> | contract reject <REQ-id> | contract answer [--run <id>] <OQ-id> <answer> | gate approve <G1-G4> | gate status]',
             },
             { status: 'ok' },
           );
@@ -202,7 +205,12 @@ if (process.exitCode === undefined) {
         operation === 'approve'
           ? { verb: 'approve', gate: topic }
           : operation === 'answer'
-            ? { verb: 'answer', id: topic, answer: positionals[3]! }
+            ? {
+                verb: 'answer',
+                id: topic,
+                answer: positionals[3]!,
+                ...(values.run !== undefined ? { run: values.run } : {}),
+              }
             : { verb: operation === 'accept' ? 'accept' : 'reject', id: topic },
         { terminal: humanOptIn(process.env) ? null : stdioTerminal() },
       );

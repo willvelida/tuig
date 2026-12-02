@@ -33,7 +33,7 @@ export type ControllerOptions = {
   handleSIGINT?: boolean;
   now?: () => number;
   assemble?: (conversation: Message[]) => Message[];
-  context?: { agents: string; instruction: string };
+  context?: { agents: string; instruction: string; contract?: string };
   execute?: (
     call: Parameters<typeof executeTool>[0],
     context: ToolContext,
@@ -274,6 +274,11 @@ export async function control(
           conversation.push(toolMessage(call.id, result.output, result.log));
           if (result.aborted !== undefined) {
             move('abort', result.aborted);
+            break;
+          }
+          if (result.awaiting !== undefined) {
+            // A legitimate question stop (ADR 0052): end now; the rest of the batch is not run.
+            move('await_human', result.awaiting);
             break;
           }
           if (result.status === 'invalid_args') {

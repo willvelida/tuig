@@ -8,6 +8,15 @@
     "claims"
   ],
   "properties": {
+    "awaitingHuman": {
+      "description": "Present when the run ended AWAITING_HUMAN at gate G2 (ADR 0052): the questions a human must answer before tuig run --resume continues it.",
+      "type": "object",
+      "required": ["gate", "questions"],
+      "properties": {
+        "gate": { "const": "G2" },
+        "questions": { "type": "array", "items": { "type": "string", "pattern": "^OQ-[0-9]{3,}$" } }
+      }
+    },
     "selfHost": {
       "type": "object",
       "required": ["pinnedVersion", "pinnedSha256", "protectedPathsTouched"],
