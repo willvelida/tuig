@@ -30,6 +30,8 @@ const WEIGHTS = {
   'hardening.test.mjs': 8,
   // Step 4.3: measured 13.4 s and 16.2 s wall on two unconfined WSL passes.
   'human-verbs.test.mjs': 16,
+  // Step 4.3 attempt 4: measured 7.6 s and 6.7 s wall on two unconfined WSL passes.
+  'human-verbs-commit.test.mjs': 8,
   'init.test.mjs': 9,
   'oracle-final-review.test.mjs': 10,
   'oracle-native-fixtures.test.mjs': 4,
