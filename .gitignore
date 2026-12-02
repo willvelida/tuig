@@ -11,3 +11,4 @@ coverage/
 /progress/
 /TUIG_IMPLEMENTATION_GUIDE.md
 /PROGRESS.md
+!.tuig/contract/progress.log
