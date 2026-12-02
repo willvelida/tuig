@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { runGit, type GitResult } from '../../engine/git.js';
 
 /**
@@ -56,6 +56,10 @@ export const SKILLS_EXCLUDE = ':(top,exclude,icase).agents';
 const EXCLUDE_NAME = SKILLS_EXCLUDE.slice(1).toLowerCase();
 /** Log flags that print names or summaries only; any other log flag gets the exclude too. */
 const LOG_NO_CONTENT = new Set(['--oneline', '--stat', '--name-only', '--name-status', '-n']);
+/** A Windows 8.3 short-name alias such as `AGENTS~1` or `ENV~12`; refused on every platform. */
+const SHORT_NAME = /~\d/;
+/** Subcommands that read a bare argument before `--` as a revision when it is one. */
+const REVISIONS: ReadonlySet<GitSubcommand> = new Set(['diff', 'log', 'show']);
 
 export type GitToolResult = { output: string; status: 'ok' | 'nonzero_exit' | 'timeout' };
 
@@ -96,9 +100,78 @@ export function gitArgv(subcommand: GitSubcommand, args: string[]): string[] {
       throw new Error('Git argument reaches .agents; skills are read only through activate_skill.');
     if (parts.some((part) => part.toLowerCase() === EXCLUDE_NAME))
       throw new Error('Git argument names the .agents exclude pathspec, which is reserved.');
+    // Before `--`, diff, show and log read a bare argument as a revision first, where `~N`
+    // is ancestry (`HEAD~1`); only the part after a `rev:path` colon is surely a path there.
+    // A bare argument Git reads as a path is checked in excludeSkills and checkRealPaths.
+    const colon = pathColon(arg);
+    if (paths || !REVISIONS.has(subcommand)) refuseShortName(arg, arg);
+    else if (colon !== -1) refuseShortName(arg, arg.slice(colon + 1));
     argv.push(arg);
   }
   return argv;
+}
+
+/**
+ * Refuses a path that contains a Windows 8.3 short-name alias such as `AGENTS~1`. NTFS
+ * resolves the alias to `.agents` (or `.ssh`, `.env`, ...) and Git for Windows accepts it as
+ * a worktree pathspec, staging the content under a name no exclude or name check matches.
+ */
+function refuseShortName(arg: string, path: string): void {
+  const parts = [path, path.replace(/^:\([^)]*\)/, '')]
+    .flatMap((form) => form.split(/[\\/:]/))
+    .map((part) => part.replace(/^[!^]+/, ''));
+  if (parts.some((part) => SHORT_NAME.test(part)))
+    throw new Error(
+      'Git argument ' +
+        JSON.stringify(arg) +
+        ' contains a Windows short name (8.3 alias); name the path in full.',
+    );
+}
+
+/**
+ * Defence in depth for worktree paths: an argument that names an existing file or directory
+ * is resolved with the platform's own path resolution (which expands 8.3 aliases and
+ * symbolic links) and refused when it lands in `.agents`, a credential directory or outside
+ * the workspace. Patterns, pathspec magic, `rev:path` forms and paths that do not exist yet
+ * are left to the name checks.
+ */
+function checkRealPaths(root: string, subcommand: GitSubcommand, argv: string[]): void {
+  const allowed = FLAGS[subcommand];
+  let top: string | undefined;
+  let paths = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (!paths && arg === '--') {
+      paths = true;
+      continue;
+    }
+    if (!paths && arg.startsWith('-')) {
+      if (allowed[arg]) i++;
+      continue;
+    }
+    // `C:\...` is a path; any other `:` is pathspec magic or `rev:path`.
+    if (/[*?[]/.test(arg) || arg.replace(/^[A-Za-z]:[\\/]/, '').includes(':')) continue;
+    let real: string;
+    try {
+      real = realpathSync.native(resolve(root, arg));
+    } catch {
+      continue;
+    }
+    top ??= realpathSync.native(root);
+    const rel = relative(top, real);
+    const name = JSON.stringify(arg);
+    if (/^\.\.(?:[\\/]|$)/.test(rel) || isAbsolute(rel))
+      throw new Error('Git argument ' + name + ' resolves outside the workspace.');
+    const parts = rel.split(/[\\/]/);
+    if (parts.some((part) => CREDENTIAL.test(part)))
+      throw new Error('Git argument ' + name + ' resolves to a credential path.');
+    if (parts.some((part) => SKILLS.test(part)))
+      throw new Error(
+        'Git argument ' +
+          name +
+          ' resolves to .agents; skills are read only through activate_skill.',
+      );
+  }
 }
 
 /**
@@ -225,12 +298,14 @@ function excludeSkills(
       return;
     }
     if (paths.length > 0) {
+      refuseShortName(arg, arg);
       paths.push(arg);
       return;
     }
     const objects = revisionObjects(git, arg);
     // Before an explicit `--` Git reads every argument as a revision.
     if (objects.length === 0 && end === -1) {
+      refuseShortName(arg, arg);
       paths.push(arg);
       return;
     }
@@ -252,6 +327,7 @@ function excludeSkills(
 /** Run an allow-listed Git subcommand inside the worktree with a minimal environment. */
 export function gitTool(root: string, subcommand: GitSubcommand, args: string[]): GitToolResult {
   const argv = gitArgv(subcommand, args);
+  checkRealPaths(root, subcommand, argv);
   // A throwaway HOME keeps user aliases, credential helpers and global hooks out.
   const home = mkdtempSync(join(tmpdir(), 'tuig-git-home-'));
   try {

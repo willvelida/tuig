@@ -54,7 +54,14 @@ a file of that name is staged. A path argument with that file name is refused. R
 reach content no top-level pathspec filters are refused too: a blob or tree inside a range, a
 `rev:path` whose `rev` is not the index, a commit or a commit's `^{tree}`, and, for `diff`, a
 tree that is not a commit's root tree. `show` of a tree lists names only and stays allowed.
-`log` offers no patch flags. `status`, `add` and `commit` are unchanged.
+`log` offers no patch flags. `status`, `add` and `commit` are unchanged. A path that contains a
+Windows 8.3 short-name alias (a part with `~` followed by a digit, such as `AGENTS~1` for
+`.agents` or `SSH~1` for `.ssh`) is refused on every platform, in pathspecs and in the path of
+`rev:path`, because Git for Windows accepts the alias as a worktree pathspec and would stage
+the files under a name the exclude does not match. As a second check, a path argument that
+names an existing file is resolved with the operating system's real path (which expands 8.3
+aliases and links) and refused if it lands in `.agents`, a credential directory or outside the
+workspace.
 
 ## Consequences
 

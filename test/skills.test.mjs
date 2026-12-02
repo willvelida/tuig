@@ -12,6 +12,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -939,6 +940,120 @@ test('agent git revision forms that could reach a skill are refused or leak noth
     assert.deepEqual(leaks(result.output), [], label);
   }
 });
+
+test('agent git refuses Windows 8.3 short names and paths that resolve into .agents or credentials', async (t) => {
+  const f = gitFixture(t);
+  const allow = { approve: () => 'allow_once' };
+  const refused = [
+    ['add', ['AGENTS~1/skills'], 'AGENTS~1/skills'],
+    ['add', ['--', 'agents~1'], 'agents~1'],
+    ['add', ['ENV~1'], 'ENV~1'],
+    ['add', ['sub\\AGENTS~2\\skills'], 'sub\\AGENTS~2\\skills'],
+    ['add', [':(top)AGENTS~1'], ':(top)AGENTS~1'],
+    ['show', ['HEAD:AGENTS~1/skills/x/SKILL.md'], 'HEAD:AGENTS~1/skills/x/SKILL.md'],
+    ['show', ['HEAD~1:AGENTS~1/skills'], 'HEAD~1:AGENTS~1/skills'],
+    ['show', [':0:AGENTS~1/skills/x/SKILL.md'], ':0:AGENTS~1/skills/x/SKILL.md'],
+    ['show', ['HEAD', '--', 'AGENTS~1'], 'AGENTS~1'],
+    ['diff', ['--', 'SSH~1'], 'SSH~1'],
+    ['diff', ['--', ':(icase)ssh~1/id_rsa'], ':(icase)ssh~1/id_rsa'],
+    ['log', ['--oneline', '--', 'GNUPG~1'], 'GNUPG~1'],
+    ['status', ['--short', '--', 'AGENTS~1'], 'AGENTS~1'],
+    ['commit', ['-m', 'x', 'AGENTS~1/skills'], 'AGENTS~1/skills'],
+  ];
+  for (const [subcommand, args, path] of refused) {
+    const label = subcommand + ' ' + args.join(' ');
+    assert.throws(
+      () => gitArgv(subcommand, args),
+      (error) => /short name/.test(error.message) && error.message.includes(JSON.stringify(path)),
+      label,
+    );
+    const result = await f.agent(subcommand, args, allow);
+    assert.equal(result.status, 'policy_denied', label + ': ' + result.output);
+    assert.deepEqual(leaks(result.output), [], label);
+  }
+  // A bare argument Git reads as a path rather than a revision is refused the same way.
+  for (const args of [['AGENTS~1'], ['a.txt', 'AGENTS~1/skills']]) {
+    const result = await f.agent('diff', args);
+    assert.equal(result.status, 'policy_denied', 'diff ' + args.join(' ') + ': ' + result.output);
+    assert.match(result.output, /AGENTS~1/);
+  }
+  // A link to .agents or a credential directory, or a path outside the workspace, is refused
+  // by where it resolves, not by its name.
+  mkdirSync(join(f.repo, '.ssh'));
+  writeFileSync(join(f.repo, '.ssh', 'id'), 'secret\n');
+  symlinkSync(join(f.repo, '.agents'), join(f.repo, 'lnk'), 'junction');
+  symlinkSync(join(f.repo, '.ssh'), join(f.repo, 'keys'), 'junction');
+  for (const [subcommand, args, message] of [
+    ['add', ['lnk/skills'], /"lnk\/skills" resolves to \.agents/],
+    ['diff', ['--', 'lnk'], /"lnk" resolves to \.agents/],
+    ['show', ['HEAD', '--', 'lnk'], /"lnk" resolves to \.agents/],
+    ['add', ['keys'], /"keys" resolves to a credential path/],
+    ['diff', ['--', '..'], /"\.\." resolves outside the workspace/],
+  ]) {
+    const label = subcommand + ' ' + args.join(' ');
+    const result = await f.agent(subcommand, args, allow);
+    assert.equal(result.status, 'policy_denied', label + ': ' + result.output);
+    assert.match(result.output, message, label);
+  }
+  // Ordinary files, files that do not exist yet and `~N` ancestry in revisions still work.
+  for (const [subcommand, args] of [
+    ['show', ['HEAD~0']],
+    ['show', ['HEAD~0:a.txt']],
+    ['diff', ['HEAD~0', 'HEAD']],
+    ['diff', ['--', 'later.txt']],
+    ['log', ['--oneline', 'HEAD~0']],
+  ])
+    assert.doesNotThrow(() => gitArgv(subcommand, args), subcommand + ' ' + args.join(' '));
+  writeFileSync(join(f.repo, 'a.txt'), 'fixed\n');
+  assert.equal((await f.agent('add', ['a.txt'], allow)).status, 'ok');
+  const cached = await f.agent('diff', ['--cached', '--', 'a.txt', 'later.txt']);
+  assert.equal(cached.status, 'ok', cached.output);
+  assert.match(cached.output, /\+fixed/);
+  const shown = await f.agent('show', ['HEAD~0:a.txt']);
+  assert.equal(shown.status, 'ok', shown.output);
+  assert.match(shown.output, /broken/);
+});
+
+test(
+  'on Windows the 8.3 alias of .agents never exposes a skill body through agent git',
+  { skip: process.platform !== 'win32' },
+  async (t) => {
+    const f = gitFixture(t);
+    const listing = spawnSync('cmd', ['/d', '/c', 'dir', '/x', '/a'], {
+      cwd: f.repo,
+      encoding: 'utf8',
+    });
+    const alias = /\s(\S+~\d+)\s+\.agents\s*$/im.exec(listing.stdout ?? '')?.[1];
+    if (!alias) return t.skip('8.3 short names are disabled on the temp volume');
+    const allow = { approve: () => 'allow_once' };
+    const plan = alias + '/skills/tuig-plan/SKILL.md';
+    for (const [subcommand, args] of [
+      ['add', [alias + '/skills']],
+      ['add', ['--', alias]],
+      ['add', [alias.toLowerCase()]],
+      ['add', [alias + '\\skills\\tuig-plan']],
+      ['diff', [alias]],
+      ['diff', ['--', alias]],
+      ['show', ['HEAD:' + plan]],
+      ['show', ['HEAD', '--', alias]],
+      ['commit', ['-m', 'x', alias]],
+    ]) {
+      const label = subcommand + ' ' + args.join(' ');
+      const result = await f.agent(subcommand, args, allow);
+      assert.equal(result.status, 'policy_denied', label + ': ' + result.output);
+      assert.deepEqual(leaks(result.output), [], label);
+    }
+    // Nothing was staged under the alias, so the rest of the sequence shows no body.
+    assert.doesNotMatch(f.git(['ls-files']), /~\d/);
+    const cached = await f.agent('diff', ['--cached']);
+    assert.deepEqual(leaks(cached.output), []);
+    await f.agent('commit', ['-m', 'agent'], allow);
+    for (const args of [[], ['HEAD'], ['--stat']]) {
+      const result = await f.agent('show', args);
+      assert.deepEqual(leaks(result.output), [], 'show ' + args.join(' '));
+    }
+  },
+);
 
 test('an unactivated or mismatched skill body never reaches the model context through Git', async (t) => {
   const git = (id, subcommand, args) => call(id, 'git', { subcommand, args });
