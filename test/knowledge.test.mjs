@@ -5,11 +5,13 @@ import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -31,7 +33,9 @@ import {
   KNOWLEDGE_DEFINITIONS,
   KNOWLEDGE_LIMITS,
   boundHits,
+  searchKnowledge,
 } from '../dist/runner/tools/knowledge.js';
+import { detectSandbox } from '../dist/sandbox/index.js';
 import { protectedRule } from '../dist/runner/tools/paths.js';
 import { describeCommand, evaluate } from '../dist/engine/policy.js';
 import { assemble } from '../dist/runner/context.js';
@@ -323,6 +327,260 @@ test(
   },
 );
 
+/** The fixed ripgrep argv search_knowledge runs (ADR 0056). */
+const RG_ARGV = (query, regex = false) => [
+  'rg',
+  '--json',
+  '--no-config',
+  '--ignore-case',
+  '--sort',
+  'path',
+  '--max-count',
+  String(KNOWLEDGE_LIMITS.perFile + 1),
+  '--max-filesize',
+  '1M',
+  '--glob',
+  '*.md',
+  '--glob',
+  '!.*',
+  '--glob',
+  '!credentials*',
+  '--glob',
+  '!tests-hidden',
+  ...(regex ? [] : ['--fixed-strings']),
+  '--',
+  query,
+  'docs/knowledge',
+];
+const rgMatch = (path, line, text) =>
+  JSON.stringify({
+    type: 'match',
+    data: { path: { text: path }, lines: { text }, line_number: line, submatches: [] },
+  });
+const RG_SUMMARY = JSON.stringify({ data: { stats: { matches: 0 } }, type: 'summary' });
+
+test('finding 1: with a sandbox, search_knowledge runs the fixed argv through the sandbox runner', async (t) => {
+  const f = toolRoot(t);
+  const fake = { kind: 'bwrap', executable: 'must-never-execute' };
+  const hidden = join(f.root, 'oracle');
+  const calls = [];
+  const run = async (root, argv, cwd, timeoutMs, options) => {
+    calls.push({ root, argv, cwd, timeoutMs, options });
+    return {
+      status: 'ok',
+      exitCode: 0,
+      stdout: [rgMatch('docs/knowledge/build-node.md', 9, 'Build needs node 24.\n'), RG_SUMMARY]
+        .map((line) => line + '\n')
+        .join(''),
+      output: '',
+    };
+  };
+  const controller = new AbortController();
+  const result = await searchKnowledge(f.workspace, 'NODE', false, {
+    sandbox: fake,
+    hiddenReadPaths: [hidden],
+    signal: controller.signal,
+    run,
+  });
+  assert.equal(calls.length, 1);
+  const [call] = calls;
+  assert.equal(call.root, f.workspace);
+  assert.deepEqual(call.argv, RG_ARGV('NODE'));
+  assert.equal(call.cwd, '.');
+  assert.equal(call.timeoutMs, 5000);
+  assert.equal(call.options.sandbox, fake);
+  assert.deepEqual(call.options.hiddenReadPaths, [hidden]);
+  assert.equal(call.options.signal, controller.signal);
+  // No agent-controlled environment or extra writable paths reach the confined ripgrep.
+  assert.deepEqual(Object.keys(call.options).sort(), ['hiddenReadPaths', 'sandbox', 'signal']);
+  assert.deepEqual(
+    result.hits.map((hit) => [hit.path, hit.line, hit.id]),
+    [['docs/knowledge/build-node.md', 9, 'build-node']],
+  );
+  assert.equal(
+    (await searchKnowledge(f.workspace, 'a.b', true, { sandbox: fake, run })).hits.length,
+    1,
+  );
+  assert.deepEqual(calls[1].argv, RG_ARGV('a.b', true));
+  // Sandboxed failures are structured: a sandbox that cannot start rg exits 1 without the
+  // closing JSON summary, which is never read as "no matches".
+  const stub = (value) => async () => ({ stdout: '', output: '', exitCode: 1, ...value });
+  const failures = [
+    [
+      { status: 'nonzero_exit', output: 'bwrap: execvp rg: No such file or directory\n' },
+      'ripgrep_missing',
+      'nonzero_exit',
+    ],
+    [{ status: 'timeout', exitCode: null }, 'search_timeout', 'timeout'],
+    [{ status: 'cancelled', exitCode: null }, 'search_cancelled', 'cancelled'],
+    [{ status: 'nonzero_exit', exitCode: null }, 'search_failed', 'nonzero_exit'],
+    [
+      { status: 'nonzero_exit', exitCode: 2, output: 'rg: regex parse error:\n  unclosed group' },
+      'invalid_regex',
+      'nonzero_exit',
+    ],
+  ];
+  for (const [value, error, status] of failures)
+    await assert.rejects(
+      searchKnowledge(f.workspace, '(', true, { sandbox: fake, run: stub(value) }),
+      (e) => e.error === error && e.status === status && /\S/.test(e.nextAction),
+      error,
+    );
+  const none = await searchKnowledge(f.workspace, 'absent', false, {
+    sandbox: fake,
+    run: stub({ status: 'nonzero_exit', stdout: RG_SUMMARY + '\n' }),
+  });
+  assert.deepEqual(none.hits, []);
+  assert.equal(none.truncated, false);
+});
+
+test(
+  'finding 1: executeTool confines search_knowledge with the run sandbox (fake bwrap)',
+  { skip: process.platform !== 'linux' || !hasRg, timeout: 30000 },
+  async (t) => {
+    const f = toolRoot(t);
+    const record = join(f.root, 'bwrap-argv');
+    const hidden = mkdtempSync(join(tmpdir(), 'tuig-knowledge-oracle-'));
+    t.after(() => rmSync(hidden, { recursive: true, force: true }));
+    const wrapper = join(f.root, 'fake-bwrap');
+    // Records its argv, then runs the confined command in --chdir, like bwrap would.
+    writeFileSync(
+      wrapper,
+      '#!/bin/sh\nprintf "%s\\n" "$@" > ' +
+        JSON.stringify(record) +
+        '\nwhile [ "$#" -gt 0 ] && [ "$1" != "--" ]; do\n  if [ "$1" = "--chdir" ]; then cd "$2" || exit 9; fi\n  shift\ndone\nshift\nexec "$@"\n',
+    );
+    chmodSync(wrapper, 0o755);
+    const result = await f.call(
+      'search_knowledge',
+      { query: 'needs node' },
+      { sandbox: { kind: 'bwrap', executable: wrapper }, hiddenReadPaths: [hidden] },
+    );
+    assert.equal(result.status, 'ok', result.output);
+    assert.deepEqual(
+      reply(result).hits.map((hit) => hit.path),
+      ['docs/knowledge/build-node.md'],
+    );
+    const argv = readFileSync(record, 'utf8').trimEnd().split('\n');
+    assert.ok(argv.includes('--unshare-all'), argv.join(' '));
+    assert.deepEqual(argv.slice(argv.lastIndexOf('--') + 1), RG_ARGV('needs node'));
+    // The oracle path the run tool hides is hidden from the knowledge search too.
+    const tmpfs = argv.flatMap((arg, i) => (arg === '--tmpfs' ? [argv[i + 1]] : []));
+    assert.ok(tmpfs.includes(realpathSync(hidden)), tmpfs.join(' '));
+    assert.equal(argv[argv.indexOf('--chdir') + 1], realpathSync(f.workspace));
+  },
+);
+
+const sandbox = detectSandbox();
+test(
+  'finding 1: search_knowledge runs inside the real sandbox where one is available',
+  {
+    skip: (!sandbox && process.env.TUIG_REQUIRE_SANDBOX !== '1') || !hasRg,
+    timeout: 30000,
+  },
+  async (t) => {
+    const f = toolRoot(t);
+    const direct = await f.call('search_knowledge', { query: 'needs node' });
+    const confined = await f.call('search_knowledge', { query: 'needs node' }, { sandbox });
+    assert.equal(confined.status, 'ok', confined.output);
+    assert.deepEqual(reply(confined).hits, reply(direct).hits);
+    assert.deepEqual(
+      reply(confined).hits.map((hit) => hit.path),
+      ['docs/knowledge/build-node.md'],
+    );
+    const missing = await f.call('search_knowledge', { query: 'zzz-absent' }, { sandbox });
+    assert.equal(missing.status, 'ok', missing.output);
+    assert.deepEqual(reply(missing).hits, []);
+  },
+);
+
+test('finding 3: a file past the per-file cap is reported as truncated', (t) => {
+  const f = toolRoot(t);
+  const lines = (n) =>
+    Array.from({ length: n }, (_, i) => ({
+      path: 'docs/knowledge/build-node.md',
+      line: i + 1,
+      text: 'node',
+    }));
+  const full = boundHits(f.workspace, lines(KNOWLEDGE_LIMITS.perFile));
+  assert.equal(full.hits.length, KNOWLEDGE_LIMITS.perFile);
+  assert.equal(full.truncated, false);
+  const over = boundHits(f.workspace, lines(KNOWLEDGE_LIMITS.perFile + 1).reverse());
+  assert.equal(over.hits.length, KNOWLEDGE_LIMITS.perFile);
+  assert.equal(over.matched, KNOWLEDGE_LIMITS.perFile);
+  assert.equal(over.truncated, true);
+  assert.deepEqual(
+    over.hits.map((hit) => hit.line),
+    Array.from({ length: KNOWLEDGE_LIMITS.perFile }, (_, i) => i + 1),
+  );
+});
+
+test(
+  'finding 3: one file with more matching lines than the cap is truncated (ripgrep)',
+  needsRg,
+  async (t) => {
+    const f = toolRoot(t);
+    const body = (n) => Array.from({ length: n }, (_, i) => 'needle ' + i).join('\n') + '\n';
+    writeFileSync(
+      f.kb('many.md'),
+      item({ ...VALID, id: 'many' }, body(KNOWLEDGE_LIMITS.perFile + 1)),
+    );
+    const over = await f.call('search_knowledge', { query: 'needle' });
+    assert.equal(over.status, 'ok', over.output);
+    assert.equal(reply(over).hits.length, KNOWLEDGE_LIMITS.perFile);
+    assert.ok(reply(over).hits.every((hit) => hit.path === 'docs/knowledge/many.md'));
+    assert.equal(reply(over).truncated, true);
+    writeFileSync(f.kb('many.md'), item({ ...VALID, id: 'many' }, body(KNOWLEDGE_LIMITS.perFile)));
+    const exact = await f.call('search_knowledge', { query: 'needle' });
+    assert.equal(reply(exact).hits.length, KNOWLEDGE_LIMITS.perFile);
+    assert.equal(reply(exact).truncated, false);
+    assert.equal(events(f.store, 'knowledge_offered')[0].data.truncated, true);
+  },
+);
+
+test('finding 4: a missing ripgrep is a structured failure with a next_action', async (t) => {
+  const f = toolRoot(t);
+  const empty = join(f.root, 'empty-bin');
+  mkdirSync(empty);
+  const previous = process.env.PATH;
+  process.env.PATH = empty;
+  let result;
+  try {
+    result = await f.call('search_knowledge', { query: 'node' });
+  } finally {
+    process.env.PATH = previous;
+  }
+  assert.equal(result.status, 'nonzero_exit', result.output);
+  const value = reply(result);
+  assert.equal(value.error, 'ripgrep_missing');
+  assert.match(value.message, /ripgrep/);
+  assert.match(value.next_action, /tuig doctor/);
+  assert.equal(events(f.store, 'knowledge_offered').length, 0);
+  // A missing knowledge base is structured too.
+  const g = toolRoot(t, { knowledge: false });
+  const absent = await g.call('search_knowledge', { query: 'node' });
+  assert.equal(reply(absent).error, 'knowledge_missing');
+  assert.match(reply(absent).next_action, /Continue without search_knowledge/);
+});
+
+test(
+  'finding 4: an invalid regular expression is a structured failure (ripgrep)',
+  needsRg,
+  async (t) => {
+    const f = toolRoot(t);
+    const result = await f.call('search_knowledge', { query: '(unclosed', regex: true });
+    assert.equal(result.status, 'nonzero_exit', result.output);
+    const value = reply(result);
+    assert.equal(value.error, 'invalid_regex');
+    assert.match(value.message, /regular expression/);
+    assert.match(value.next_action, /regex false/);
+    // The same text as a literal query is fine.
+    const literal = await f.call('search_knowledge', { query: '(unclosed' });
+    assert.equal(literal.status, 'ok', literal.output);
+    assert.deepEqual(reply(literal).hits, []);
+  },
+);
+
 test('AC4: a read of a knowledge file is recorded apart from offered hits', async (t) => {
   const f = toolRoot(t);
   assert.equal((await f.call('read_file', { path: 'docs/knowledge/build-node.md' })).status, 'ok');
@@ -473,20 +731,30 @@ test('a conflict keeps both items and adds an open question to the contract', as
   const [proposed] = events(f.store, 'knowledge_proposed');
   assert.equal(proposed.data.question, questions[0].id);
   assert.deepEqual(proposed.data.conflicts_with, ['build-node']);
-  // Without a contract the conflict lives in the item and the event only.
+  // Without a contract to hold the open question the proposal is refused; nothing is written.
   const g = toolRoot(t);
-  const plain = await g.call('knowledge_propose', {
+  const conflicting = {
     id: 'build-node-22',
     body: 'B.',
     source: 'CI log',
     confidence: 'low',
+  };
+  const plain = await g.call('knowledge_propose', {
+    ...conflicting,
     conflicts_with: ['build-node'],
   });
-  assert.equal(plain.status, 'ok', plain.output);
-  assert.match(reply(plain).note, /no contract/);
+  assert.equal(plain.status, 'policy_denied', plain.output);
+  assert.equal(reply(plain).error, 'contract_missing');
+  assert.match(reply(plain).message, /no contract/);
+  assert.match(reply(plain).next_action, /without conflicts_with/);
+  assert.match(reply(plain).next_action, /tuig init/);
+  assert.equal(existsSync(g.kb('build-node-22.md')), false);
   assert.equal(events(g.store, 'contract_write').length, 0);
+  assert.equal(events(g.store, 'knowledge_proposed').length, 0);
   assert.equal(existsSync(join(g.workspace, '.tuig')), false);
-  assert.deepEqual(events(g.store, 'knowledge_proposed')[0].data.conflicts_with, ['build-node']);
+  // The same proposal without conflicts_with is accepted as a plain item.
+  assert.equal((await g.call('knowledge_propose', conflicting)).status, 'ok');
+  assert.deepEqual(events(g.store, 'knowledge_proposed')[0].data.conflicts_with, []);
   // An unusable contract leaves no new item behind.
   const h = toolRoot(t, { contract: true });
   writeFileSync(join(h.workspace, '.tuig', 'contract', 'open-questions.yaml'), 'questions: [');

@@ -41,22 +41,32 @@ tools do not exist (a call fails schema validation) and the prefix, tool list an
 byte-identical to before. No prefix text is added besides the tool schemas.
 
 **search_knowledge.** Input `{ query, regex? }`: a query of 1 to 200 characters, a literal
-string unless `regex` is true. No flags come from the agent. The harness runs ripgrep like the
-`search` tool: through the same policy decision (a read, allowed in every mode), with the same
-environment (the parent's minus the human opt-ins, ADR 0051), a 5 s timeout and `--` before the
-query. Fixed flags: `--json --no-config --ignore-case --sort path --max-count 20
---max-filesize 1M --glob *.md --glob !.* --glob !credentials* --glob !tests-hidden`, plus
-`--fixed-strings` for a literal query, searching only `docs/knowledge`. `--glob !.*` is
-needed because ripgrep on Windows treats only attribute-hidden files as hidden. Each matched
-file is re-resolved inside the worktree with the read rules of the file tools (credential,
-state, escaping and dot paths are dropped) and hashed with sha256. Hits are sorted by path,
-then line. A result holds at most 20 hits, each hit's line text at most 400 UTF-8 bytes
-(clipped on a character boundary, control characters other than tab turned into spaces), and
-at most 12000 bytes of hits serialised as JSON; `truncated` says when a cap bound and `matched`
-counts the matches before the caps. Each hit carries `path`, `line`, `sha256` and, when the
+string unless `regex` is true. No flags come from the agent. The harness runs ripgrep through
+the same policy decision as the `search` tool (a read, allowed in every mode), with a 5 s
+timeout, at most 16 MiB of output and `--` before the query. When the run has an OS sandbox
+(the one `run` commands use), ripgrep runs through the same sandbox-aware runner as `run`:
+confined to the worktree, with the real home, personal mounts and the host-only oracle paths
+hidden, no network, and the runner's minimal environment (PATH, locale and a temporary home;
+never the human opt-ins, ADR 0051). Without a sandbox it runs directly with the `search` tool's
+environment (the parent's minus the human opt-ins). Fixed flags: `--json --no-config
+--ignore-case --sort path --max-count 21 --max-filesize 1M --glob *.md --glob !.* --glob
+!credentials* --glob !tests-hidden`, plus `--fixed-strings` for a literal query, searching only
+`docs/knowledge`. `--glob !.*` is needed because ripgrep on Windows treats only
+attribute-hidden files as hidden. Each matched file is re-resolved inside the worktree with the
+read rules of the file tools (credential, state, escaping and dot paths are dropped) and hashed
+with sha256. Hits are sorted by path, then line. At most 20 matches per file are kept; ripgrep
+is asked for 21 so that a file past the cap sets `truncated`. A result holds at most 20 hits,
+each hit's line text at most 400 UTF-8 bytes (clipped on a character boundary, control
+characters other than tab turned into spaces), and at most 12000 bytes of hits serialised as
+JSON; `truncated` says when a cap bound and `matched` counts the matches kept after the
+per-file cap and before the other caps. Each hit carries `path`, `line`, `sha256` and, when the
 file parses as an item, its `id` and `status`. The result is JSON inside the usual
 `<untrusted source="tool:search_knowledge">` block, so injected delimiters or tags in an item
-are escaped by `untrusted()` like every tool output.
+are escaped by `untrusted()` like every tool output. A search that cannot complete returns a
+structured failure `{ error, message, next_action }`: `ripgrep_missing`, `invalid_regex`,
+`output_too_large` and `search_failed` with status `nonzero_exit`, `search_timeout` with
+`timeout` and `search_cancelled` with `cancelled`. Ripgrep's exit 1 counts as "no matches" only
+with its closing JSON summary, because a sandbox that cannot start `rg` also exits 1.
 
 **Offered versus read.** Each `search_knowledge` call records a `knowledge_offered` event with
 the query and each returned hit's `path`, `line` and `sha256`. When a run with the knowledge
@@ -76,13 +86,15 @@ pattern (schema validation) and `conflicts_with` ids that are not other existing
 contract tools (ADR 0052) it writes only through the harness, so it bypasses the policy check
 and works in every mode.
 
-**Conflicts.** Both items are kept; the existing item is never changed. When the worktree has
-a contract, the harness records a non-blocking open question through the `ask_question`
-internals (ADR 0052), so a `contract_write` event records it and the final contract gate sees
-it; the question id is in the reply and the `knowledge_proposed` event. If the question cannot
-be recorded, the new item is removed and the call fails (fail closed with `fatal` when the
-contract write itself could not be undone). Without a contract the conflict is recorded in the
-item and the event only.
+**Conflicts.** Both items are kept; the existing item is never changed. A conflict is kept only
+with an open question: the harness records a non-blocking open question through the
+`ask_question` internals (ADR 0052), so a `contract_write` event records it and the final
+contract gate sees it; the question id is in the reply and the `knowledge_proposed` event. When
+the worktree has no contract to hold the question, a proposal with a non-empty
+`conflicts_with` is refused before anything is written (`contract_missing`, with a
+`next_action` to propose without `conflicts_with` or to ask the human to run `tuig init`). If
+the question cannot be recorded, the new item is removed and the call fails (fail closed with
+`fatal` when the contract write itself could not be undone).
 
 **Agent edits need approval.** `protectedRule` gains the rule `knowledge-base` for any path
 with consecutive components `docs` and `knowledge` (matched case-insensitively, like the other
@@ -113,7 +125,8 @@ knowledge base helps and that search quality limits it.
 No new dependency. The events schema gains the `knowledge_offered`, `knowledge_read` and
 `knowledge_proposed` types additively; replay copies them like `contract_write`, so older
 records replay unchanged. On native Windows without `rg` on PATH, `search_knowledge` returns a
-`policy_denied` result that points to `tuig doctor`, and the ripgrep tests skip there; they run
-on WSL and CI. Command checks remain best effort, as for the other protected paths: deleting a
-parent such as `docs` or the worktree root, or a program that writes files itself, is not
-classified as a knowledge-base write.
+`ripgrep_missing` failure whose `next_action` points to `tuig doctor`, and the ripgrep tests
+skip there; they run on WSL and CI. Command checks remain best effort, as for the other
+protected paths: deleting a parent such as `docs` or the worktree root, or a program that
+writes files itself, is not classified as a knowledge-base write. The existing `search` tool
+still runs ripgrep unconfined; sandboxing it is a separate follow-up.

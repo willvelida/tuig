@@ -34,8 +34,8 @@ This README is documentation, not an item. `tuig doctor` validates every other `
 
 Agents add knowledge only with `knowledge_propose`, which creates a new file with
 `status: proposed`. It never overwrites an item. When a proposal conflicts with an existing
-item, both are kept and an open question is added to the contract, if there is one. Agent
-edits, overwrites and deletes of files here need a human's approval and are denied in
-non-interactive runs.
+item, both are kept and an open question is added to the contract; without a contract the
+proposal is refused. Agent edits, overwrites and deletes of files here need a human's approval
+and are denied in non-interactive runs.
 
 Only a human sets `status: accepted`, by reviewing and editing the file.

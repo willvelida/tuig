@@ -21,6 +21,8 @@ import { GIT_SUBCOMMANDS, gitTool, type GitSubcommand } from './git.js';
 import { ACTIVATE_SKILL_SCHEMA, activateSkillTool } from './skills.js';
 import {
   KNOWLEDGE_SCHEMAS,
+  KnowledgeSearchError,
+  type KnowledgeSearch,
   isKnowledgePath,
   isKnowledgeTool,
   knowledgeRefusal,
@@ -319,10 +321,23 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
           output = search(options.root, args.path as string, args.pattern as string);
           break;
         case 'search_knowledge': {
-          // A read-only search, decided by the same policy as search (ADR 0056).
+          // A read-only search, decided by the same policy as search (ADR 0056). With a sandbox,
+          // ripgrep runs confined like run commands.
           enforce(options, facts('search'), { id: call.id, tool: 'search_knowledge', cwd: '.' });
           const regex = args.regex === true;
-          const result = searchKnowledge(options.root, args.query as string, regex);
+          let result: KnowledgeSearch;
+          try {
+            result = await searchKnowledge(options.root, args.query as string, regex, {
+              ...(options.sandbox ? { sandbox: options.sandbox } : {}),
+              ...(options.hiddenReadPaths ? { hiddenReadPaths: options.hiddenReadPaths } : {}),
+              ...(options.signal ? { signal: options.signal } : {}),
+            });
+          } catch (error) {
+            if (!(error instanceof KnowledgeSearchError)) throw error;
+            status = error.status;
+            output = error.reply();
+            break;
+          }
           output = JSON.stringify(result);
           appendEvent(options.store, 'knowledge_offered', {
             id: call.id,
