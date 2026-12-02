@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { renameSync, writeFileSync } from 'node:fs';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseDocument } from 'yaml';
 import { codedError } from '../cli/errors.js';
 import {
   CONTRACT_DIR,
   CONTRACT_FILES,
+  MAX_CONTRACT_FILE_BYTES,
   parseContract,
   readContract,
   type Contract,
@@ -15,7 +16,6 @@ import {
 import { repositoryIdentity } from './repository-state.js';
 import {
   answerHash,
-  appendReceipts,
   canonicalJson,
   contractState,
   gateHash,
@@ -25,6 +25,8 @@ import {
   requirementContent,
   requirementHash,
   sameRepository,
+  stageReceipts,
+  withReceiptLock,
   type GateId,
   type Receipt,
   type ReceiptDecision,
@@ -37,8 +39,9 @@ import {
 
 /**
  * Human-only contract verbs (ADR 0051): `contract accept|reject|answer` and `gate approve`.
- * prepare reads and validates; commit re-checks, writes the receipt, edits the contract file and
- * appends the progress.log event. The CLI asks for confirmation between the two.
+ * prepare reads and validates; commit takes the receipt lock, re-checks, checks sizes, writes the
+ * receipt, edits the contract file and appends the progress.log event. The CLI asks for
+ * confirmation between the two.
  */
 export type HumanRequest =
   | { verb: 'accept' | 'reject'; id: string }
@@ -136,6 +139,7 @@ function editContract(
   const doc = yamlDocument(sources[key]);
   for (const [field, value] of Object.entries(changes)) doc.setIn([list, index, field], value);
   const text = doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+  checkContractSize(CONTRACT_FILES[key], text);
   const edited = parseContract({ ...sources, [key]: text });
   const actual = key === 'requirements' ? edited.requirements : edited.openQuestions;
   if (canonicalJson(actual) !== canonicalJson(expected))
@@ -317,15 +321,35 @@ export function prepareHumanVerb(root: string, request: HumanRequest): PreparedH
   };
 }
 
-function replaceFile(path: string, text: string): void {
-  const temp = path + '.' + randomUUID() + '.tmp';
-  writeFileSync(temp, text, { flag: 'wx' });
-  renameSync(temp, path);
+function replaceFile(dir: string, name: string, text: string): void {
+  const temp = join(dir, '.' + name + '.' + randomUUID() + '.tmp');
+  try {
+    writeFileSync(temp, text, { flag: 'wx' });
+    renameSync(temp, join(dir, name));
+  } catch {
+    rmSync(temp, { force: true });
+    throw codedError(
+      'TUIG_E_CONTRACT_WRITE',
+      `${CONTRACT_DIR}/${name} could not be replaced after the receipt was recorded.`,
+    );
+  }
+}
+
+/** Refuses text over the loader's per-file limit, so a write never makes the contract unreadable. */
+function checkContractSize(name: string, text: string): void {
+  if (Buffer.byteLength(text, 'utf8') > MAX_CONTRACT_FILE_BYTES)
+    throw codedError(
+      'TUIG_E_CONTRACT_TOO_LARGE',
+      `${CONTRACT_DIR}/${name} would exceed 1 MiB; nothing was written.`,
+    );
 }
 
 /**
- * Re-checks the repository and contract, then writes the receipt first, the contract edit second
- * and the progress.log event last. A failure after the receipt leaves no unreceipted change.
+ * Commits a confirmed verb as one unit under the user-level receipt lock (ADR 0051): re-checks the
+ * repository and contract against what the human saw, checks every new file size, then writes
+ * the receipt (verified by re-reading), the contract edit and the progress.log event, read fresh
+ * under the lock. A refusal before the receipt writes nothing. A failure after it leaves the
+ * receipt as the authority; repeating the verb completes the edit and event.
  */
 export function commitHumanVerb(
   prepared: PreparedHumanVerb,
@@ -337,41 +361,48 @@ export function commitHumanVerb(
     lock?: ReceiptLockOptions;
   },
 ): HumanVerbResult {
-  const changed = () => codedError('TUIG_E_CONTRACT_CHANGED');
-  if (!sameRepository(repositoryIdentity(prepared.root), prepared.identity)) throw changed();
-  let current: ContractSources;
-  try {
-    current = readContract(prepared.root).sources;
-  } catch {
-    throw changed();
-  }
-  for (const key of Object.keys(CONTRACT_FILES) as ContractFileKey[])
-    if (key !== 'progress' && current[key] !== prepared.sources[key]) throw changed();
-  const receipt = newReceipt(
-    {
-      kind: prepared.kind,
-      id: prepared.id,
-      decision: prepared.decision,
-      sha256: prepared.sha256,
-      repository: prepared.identity,
-      author: options.author,
-      via: options.via,
-    },
-    options.at,
-  );
-  // Locked, then verified by re-reading: a receipt that is not stored stops the verb here,
-  // before the contract is edited (ADR 0051).
-  appendReceipts([receipt], options.file, options.lock);
-  const dir = join(prepared.root, ...CONTRACT_DIR.split('/'));
-  let changedFile: string | null = null;
-  if (prepared.edit) {
-    replaceFile(join(dir, CONTRACT_FILES[prepared.edit.key]), prepared.edit.text);
-    changedFile = CONTRACT_DIR + '/' + CONTRACT_FILES[prepared.edit.key];
-  }
-  const progressEvent = progressLine(receipt);
-  const progress = current.progress;
-  replaceFile(join(dir, CONTRACT_FILES.progress), progress + progressEvent + '\n');
-  return { receipt, changedFile, progressEvent };
+  const lock = options.lock ?? {};
+  return withReceiptLock(options.file, lock, () => {
+    const changed = () => codedError('TUIG_E_CONTRACT_CHANGED');
+    if (!sameRepository(repositoryIdentity(prepared.root), prepared.identity)) throw changed();
+    let current: ContractSources;
+    try {
+      current = readContract(prepared.root).sources;
+    } catch {
+      throw changed();
+    }
+    for (const key of Object.keys(CONTRACT_FILES) as ContractFileKey[])
+      if (key !== 'progress' && current[key] !== prepared.sources[key]) throw changed();
+    const receipt = newReceipt(
+      {
+        kind: prepared.kind,
+        id: prepared.id,
+        decision: prepared.decision,
+        sha256: prepared.sha256,
+        repository: prepared.identity,
+        author: options.author,
+        via: options.via,
+      },
+      options.at,
+    );
+    const progressEvent = progressLine(receipt);
+    // progress.log as it stands now, under the lock, so no other verb's event is lost.
+    const progress = current.progress + progressEvent + '\n';
+    // Every size is checked before anything is written (ADR 0051).
+    if (prepared.edit) checkContractSize(CONTRACT_FILES[prepared.edit.key], prepared.edit.text);
+    checkContractSize(CONTRACT_FILES.progress, progress);
+    const writeReceipt = stageReceipts([receipt], options.file, lock);
+    // A receipt that is not stored stops the verb here, before the contract is edited.
+    writeReceipt();
+    const dir = join(prepared.root, ...CONTRACT_DIR.split('/'));
+    let changedFile: string | null = null;
+    if (prepared.edit) {
+      replaceFile(dir, CONTRACT_FILES[prepared.edit.key], prepared.edit.text);
+      changedFile = CONTRACT_DIR + '/' + CONTRACT_FILES[prepared.edit.key];
+    }
+    replaceFile(dir, CONTRACT_FILES.progress, progress);
+    return { receipt, changedFile, progressEvent };
+  });
 }
 
 /**

@@ -220,6 +220,8 @@ export type ReceiptLockOptions = {
   staleMs?: number;
   /** Test seam: runs after the rename and before the store is re-read for verification. */
   onWritten?: () => void;
+  /** Test seam: runs once, the first time the lock is found held by someone else. */
+  onBusy?: () => void;
 };
 type LockOwner = { pid: number; host: string; token: string };
 const LOCK_TIMEOUT_MS = 10_000;
@@ -335,16 +337,26 @@ function breakStaleLock(path: string, seen: LockState & { state: 'held' }, stale
 
 const safeHost = (host: string) => (/^[A-Za-z0-9._-]{1,253}$/.test(host) ? host : 'unknown');
 
-/** Runs body while holding the exclusive receipt lock beside file; always releases it. */
-function withReceiptLock<T>(file: string, options: ReceiptLockOptions, body: () => T): T {
+/**
+ * Runs body while holding the exclusive user-level receipt lock beside file; always releases it.
+ * One lock serialises every receipt write and every complete human-verb commit (the receipt,
+ * the contract edit and the progress.log event), across all repositories (ADR 0051).
+ */
+export function withReceiptLock<T>(file: string, options: ReceiptLockOptions, body: () => T): T {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const path = receiptLockFile(file);
   const timeoutMs = options.timeoutMs ?? LOCK_TIMEOUT_MS;
   const staleMs = options.staleMs ?? LOCK_STALE_MS;
   const owner: LockOwner = { pid: process.pid, host: hostname(), token: randomUUID() };
   const deadline = Date.now() + timeoutMs;
   let delay = 5;
+  let busy = false;
   for (;;) {
     if (createExclusive(path, owner)) break;
+    if (!busy) {
+      busy = true;
+      options.onBusy?.();
+    }
     let lock = inspectLock(path);
     if (lock.state === 'held' && stale(lock, staleMs)) {
       breakStaleLock(path, lock, staleMs);
@@ -383,26 +395,30 @@ function withReceiptLock<T>(file: string, options: ReceiptLockOptions, body: () 
 }
 
 /**
- * Appends receipts with an atomic replacement that keeps every existing entry. The read, append
- * and rename run under an exclusive lock, and the store is re-read afterwards: if any new receipt
- * is missing the call fails closed (TUIG_E_RECEIPT_UNVERIFIED) so the caller changes nothing else.
+ * Call only while holding withReceiptLock. Reads the store, appends receipts and serialises the
+ * result. If that would exceed the 16 MiB read limit it refuses (TUIG_E_RECEIPT_TOO_LARGE)
+ * before anything is written, so existing receipts stay readable. Returns the write step: an
+ * atomic replacement, then a re-read that fails closed (TUIG_E_RECEIPT_UNVERIFIED) if any new
+ * receipt is missing.
  */
-export function appendReceipts(
+export function stageReceipts(
   receipts: readonly Receipt[],
-  file = receiptFile(),
+  file: string,
   options: ReceiptLockOptions = {},
-): void {
+): () => void {
   if (!receipts.every(validReceipt))
     throw codedError('TUIG_E_RECEIPT', 'Refusing invalid receipt.');
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  withReceiptLock(file, options, () => {
-    const value = {
-      schema_version: SCHEMA_VERSION,
-      receipts: [...readReceipts(file), ...receipts],
-    };
+  const value = { schema_version: SCHEMA_VERSION, receipts: [...readReceipts(file), ...receipts] };
+  const text = JSON.stringify(value, null, 2) + '\n';
+  if (Buffer.byteLength(text, 'utf8') > MAX_STORE_BYTES)
+    throw codedError(
+      'TUIG_E_RECEIPT_TOO_LARGE',
+      `Recording the receipt would make user receipt state exceed 16 MiB; nothing was written. Store: ${file}`,
+    );
+  return () => {
     const temp = file + '.' + randomUUID() + '.tmp';
     try {
-      writeFileSync(temp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+      writeFileSync(temp, text, { mode: 0o600, flag: 'wx' });
       renameSync(temp, file);
     } catch {
       rmSync(temp, { force: true });
@@ -418,7 +434,22 @@ export function appendReceipts(
     const written = new Set(stored.map((receipt) => canonicalJson(receipt)));
     if (!receipts.every((receipt) => written.has(canonicalJson(receipt))))
       throw codedError('TUIG_E_RECEIPT_UNVERIFIED');
-  });
+  };
+}
+
+/**
+ * Appends receipts with an atomic replacement that keeps every existing entry. The read, size
+ * check, append and rename run under the exclusive lock, and the store is re-read afterwards: if
+ * any new receipt is missing the call fails closed (TUIG_E_RECEIPT_UNVERIFIED).
+ */
+export function appendReceipts(
+  receipts: readonly Receipt[],
+  file = receiptFile(),
+  options: ReceiptLockOptions = {},
+): void {
+  if (!receipts.every(validReceipt))
+    throw codedError('TUIG_E_RECEIPT', 'Refusing invalid receipt.');
+  withReceiptLock(file, options, () => stageReceipts(receipts, file, options)());
 }
 
 /** The receipts and identity the gate checks root's contract against. Never throws. */

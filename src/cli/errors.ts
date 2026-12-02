@@ -26,8 +26,18 @@ export const ERRORS = {
     fix: 'Check the REQ-NNN or OQ-NNN ID in .tuig/contract/requirements.yaml or open-questions.yaml, then retry.',
   },
   TUIG_E_CONTRACT_CHANGED: {
-    message: 'The contract changed while waiting for confirmation; nothing was written.',
+    message:
+      'The contract changed while waiting for confirmation or for the receipt lock; nothing was written.',
     fix: 'Review the current contract and run the command again.',
+  },
+  TUIG_E_CONTRACT_TOO_LARGE: {
+    message: 'The change would make a contract file exceed 1 MiB; nothing was written.',
+    fix: `Reduce the file named in the message below 1 MiB with a reviewed edit (for progress.log, move older entries to an archive outside .tuig/contract/), keep it valid as described in docs/reference/contract.md, then run the command again.`,
+  },
+  TUIG_E_CONTRACT_WRITE: {
+    message:
+      'The receipt was recorded, but a contract file could not be replaced; the receipt is the authority.',
+    fix: `Make sure .tuig/contract/ and the file named in the message are writable, then run the same command again to complete the contract edit and progress.log event. ${CLI_NAME} contract check and ${CLI_NAME} gate status show what is recorded.`,
   },
   TUIG_E_HUMAN_REQUIRED: {
     message: 'This command records a human decision and needs a person at a terminal.',
@@ -49,6 +59,11 @@ export const ERRORS = {
     message:
       'The receipt was written but is missing from user receipt state when re-read; the contract was not changed.',
     fix: `Make sure nothing else writes XDG_CONFIG_HOME/tuig/receipts.json (default ~/.config/tuig/receipts.json), then run the command again. ${CLI_NAME} gate status and ${CLI_NAME} contract check show what is recorded.`,
+  },
+  TUIG_E_RECEIPT_TOO_LARGE: {
+    message:
+      'Recording the receipt would make user receipt state exceed 16 MiB; nothing was written.',
+    fix: `Copy XDG_CONFIG_HOME/tuig/receipts.json (default ~/.config/tuig/receipts.json) to an archive, then remove receipts for repository paths you no longer use, keeping the format in docs/reference/contract.md, and run the command again. Receipts for other repository paths never count for this one.`,
   },
   TUIG_E_DIRTY: {
     message: 'Run base has uncommitted changes.',

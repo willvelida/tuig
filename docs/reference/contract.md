@@ -288,7 +288,15 @@ Agent tools and sandboxed commands never receive `TUIG_HUMAN_CI` or `TUIG_TRUST_
 
 A malformed contract, an unknown ID (`TUIG_E_CONTRACT_ITEM`), an invalid answer (1 to 4000
 characters) or an unusable receipt store (`TUIG_E_RECEIPT`) fails before anything is written.
-The verb writes the receipt first, then the contract edit, then one `progress.log` event:
+After confirmation the verb holds the receipt lock (below) for its whole commit. Under the lock it
+re-checks the repository identity and the contract; if either changed since the display,
+including while it waited for the lock, nothing is written (`TUIG_E_CONTRACT_CHANGED`). It then
+checks the size of every file it will write: an edited contract file or `progress.log` over the
+loader's 1 MiB limit (`TUIG_E_CONTRACT_TOO_LARGE`) or a receipt store over 16 MiB
+(`TUIG_E_RECEIPT_TOO_LARGE`) is refused before anything is written, leaving every file unchanged.
+Then it writes the receipt first, then the contract edit, then one `progress.log` event,
+appended to the log as it stands under the lock, so concurrent verbs lose no status change and
+no event:
 
 ```text
 2026-12-02T01:02:03.456Z human:owner decision human-receipt accepted REQ-001 sha256=<64 hex> via=interactive receipt=<uuid>
@@ -298,10 +306,18 @@ Edits keep comments, key order, scalar styles and every other item. Line endings
 Provenance fields are kept as written. The deciding human is the receipt's `author` and the
 event's actor (`human:<local account name>`). No verb sets `passes`.
 
+Contract files are replaced atomically: a temporary file in `.tuig/contract/` is renamed over the
+exact file name, after the same symlink and exact-name checks the loader applies. If a contract
+file cannot be replaced after the receipt is stored, the verb fails with `TUIG_E_CONTRACT_WRITE`.
+The receipt stands and the gate fails closed (a stored rejection fails the item if it is set to
+`accepted`; an acceptance or answer counts only once the file records exactly that content). Fix
+the write problem and run the same command again to complete the edit and the event.
+
 Receipts are stored in `$XDG_CONFIG_HOME/tuig/receipts.json` (default
 `~/.config/tuig/receipts.json`) with mode 0600, next to `trusted.json`. Each write holds the
 exclusive lock file `receipts.json.lock` beside it, re-reads the store afterwards and fails
 closed before the contract changes if the new receipt is missing (`TUIG_E_RECEIPT_UNVERIFIED`).
+The one user-level lock also covers each verb's contract edit and event, in every repository.
 A lock held by another process for more than 10 seconds gives `TUIG_E_RECEIPT_LOCKED`. A lock
 at least 30 seconds old whose owner is gone (no owner recorded, or a pid on this host that no
 longer exists) is removed automatically. A lock from another host or a live process never is;

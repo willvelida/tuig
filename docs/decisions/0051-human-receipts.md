@@ -48,30 +48,62 @@ Each receipt records `via: "interactive"` or `via: "TUIG_HUMAN_CI"`.
 
 ### Writes
 
-After confirmation the verb re-reads the repository identity and every contract file except
-`progress.log`. If anything changed since the display it fails with `TUIG_E_CONTRACT_CHANGED` and
-writes nothing. Otherwise it writes, in this order:
+After confirmation the verb commits as one unit while holding the receipt lock (see Storage and
+binding). The lock is taken first, so nothing it checks can change underneath it from another
+verb. Under the lock the verb:
 
-1. The receipt, appended to the user-level store under the receipt lock and then verified by
-   re-reading the store (see Storage and binding). If the new receipt is not in the store, the
-   verb fails with `TUIG_E_RECEIPT_UNVERIFIED` and stops here.
-2. The contract edit, if one is needed. `accept` and `reject` set `status` in
+1. Re-reads the repository identity and every contract file except `progress.log`. If anything
+   changed since the display, including while the verb waited for the lock, it fails with
+   `TUIG_E_CONTRACT_CHANGED` and writes nothing.
+2. Computes every new file and checks its size before anything is written: the edited contract
+   file and `progress.log` (each at most 1 MiB, the loader's limit) and the receipt store (at most
+   16 MiB, its read limit). Too large a contract file fails with `TUIG_E_CONTRACT_TOO_LARGE`, too
+   large a store with `TUIG_E_RECEIPT_TOO_LARGE`, and in both cases every file stays
+   byte-identical. The contract edit is also checked when the item is first shown, so an answer
+   that would not fit is refused before the human is asked. These checks run before the receipt
+   is written, so a refusal never leaves a receipt without its edit, and no write ever makes
+   previously readable state unreadable.
+3. Writes the receipt, appended to the user-level store and then verified by re-reading the
+   store. If the new receipt is not in the store, the verb fails with
+   `TUIG_E_RECEIPT_UNVERIFIED` and stops here.
+4. Writes the contract edit, if one is needed. `accept` and `reject` set `status` in
    `requirements.yaml`. `answer` sets `status: answered` and `answer` in `open-questions.yaml`.
    Gate approval edits nothing. The edit goes through the YAML document model, so comments, key
    order, scalar styles and other items are kept, and the line endings become LF. The edited
-   text must parse to exactly the intended contract, or the verb fails closed. The file is
-   replaced atomically. Provenance fields (`source`, `as_of`, `author`, `confidence`) are kept
-   as they are: they describe where the text came from. The human who decided is recorded in the
-   receipt and in the event.
-3. The event, appended to `progress.log`.
+   text must parse to exactly the intended contract, or the verb fails closed. Provenance fields
+   (`source`, `as_of`, `author`, `confidence`) are kept as they are: they describe where the text
+   came from. The human who decided is recorded in the receipt and in the event.
+5. Appends the event to `progress.log` as read in step 1, under the lock, so an event that
+   another verb appended while this one waited is kept.
+6. Releases the lock.
 
-A failure after step 1 leaves a stored receipt without a status change. For an accept or answer
-that never lets anything pass. For a reject, the stored rejection is the latest receipt, so the
-item fails the gate if anyone later sets it to `accepted`. A receipt that was not stored stops
-the verb before the contract changes, so the human always learns that the decision was not
-recorded. (Before the lock and the verification, a lost `reject` receipt could leave an older
-`accept` receipt for the same content as the latest one, and the requirement edited to
-`rejected` could then be set back to `accepted` by an agent and pass.)
+Every contract file is replaced atomically: the new text goes to a fresh temporary file
+(`.<name>.<uuid>.tmp`, created exclusively) in `.tuig/contract/` itself, which is then renamed
+over the exact file name. Step 1 has just validated the directory and the file with the 4.1 rules
+(no symlinked `.tuig`, `.tuig/contract` or contract file, exact case-sensitive names), and a
+rename replaces a directory entry without following it. A failed write removes its temporary file.
+
+Write order and partial failure: the receipt is always written before the contract edit, so no
+path leaves a contract edit without a receipt. If writing the contract file or `progress.log`
+fails after the receipt is stored, the verb fails with `TUIG_E_CONTRACT_WRITE`, whose
+`next_action` is to fix the write problem and run the same command again. The receipt is the
+authority and the state is recoverable, and the gate fails closed meanwhile:
+
+- `reject`: the stored rejection is the latest receipt, so the item fails the gate if anyone
+  sets it to `accepted`, whatever the file says.
+- `accept` and `answer`: the file keeps its previous status. A `proposed` requirement or an
+  `open` question needs no receipt and passes nothing on to the gate. The item counts as
+  accepted or answered only once the file records exactly the receipted content, which is the
+  decision the human confirmed.
+- `progress.log` without the event: the event has no authority; the receipt still records the
+  decision.
+
+Running the verb again re-validates against the current file, writes a fresh receipt and
+completes the edit and the event. A receipt that was not stored stops the verb before the
+contract changes, so the human always learns that the decision was not recorded. (Before the
+lock and the verification, a lost `reject` receipt could leave an older `accept` receipt for the
+same content as the latest one, and the requirement edited to `rejected` could then be set back
+to `accepted` by an agent and pass.)
 Repeating an accept on an already accepted requirement writes a fresh receipt and event without
 editing the file, which is how a human re-accepts edited text. No verb ever sets `passes`
 (ADR 0048).
@@ -84,8 +116,18 @@ file is written to a fresh temporary file with mode 0600 and renamed over the ol
 existing entries are kept, and a symlinked, oversized (over 16 MiB) or malformed store is
 refused.
 
-Every append holds an exclusive lock for the read, append and rename: `receipts.json.lock` in the
-same directory, created with `O_CREAT | O_EXCL` (mode 0600), which never follows a symlink. It
+Every append holds an exclusive lock for the read, size check, append and rename:
+`receipts.json.lock` in the same directory, created with `O_CREAT | O_EXCL` (mode 0600), which
+never follows a symlink.
+
+Lock scope: one user-level lock covers both the receipt store and each verb's whole commit (the
+re-check, the receipt, the contract edit and the `progress.log` event; see Writes). It is the
+same lock for every repository. A per-repository lock would also need the store lock, because
+the store is shared by all repositories, and holding two locks brings lock ordering and a second
+stale-lock policy. One lock keeps receipt writes serialised across repositories by construction,
+needs no ordering and reuses the existing timeout and stale-lock policy. The cost is that verbs
+in different repositories wait for each other, which is acceptable: a commit takes milliseconds
+plus a few `git` calls, verbs are rare human actions, and the timeout is 10 seconds. It
 holds the owner's pid, host name and a random token. A symlinked or non-regular lock file is
 refused (`TUIG_E_RECEIPT`) and left alone. While the lock is held by someone else, the writer
 retries with jittered exponential backoff (5 ms doubling to 200 ms) for up to 10 seconds, then
@@ -200,9 +242,12 @@ The adversary is an agent working in a run worktree, or a repository author, who
 Out of scope: a process running as the user outside tuig's sandbox. Such a process can already
 write trust state, and the same holds for receipts. `TUIG_HUMAN_CI=1` is a deliberate,
 documented hole for reviewed automation. Each receipt records that it was used. Concurrent verb
-invocations by the same user are serialised by the receipt lock, so none loses a receipt; a verb
-that cannot take the lock, or whose receipt is missing when re-read, fails closed before the
-contract changes.
+invocations by the same user are serialised by the receipt lock for the whole commit, so none
+loses a receipt, a status change or a `progress.log` event, and each re-checks the contract after
+taking the lock; a verb that cannot take the lock, finds the contract changed, or whose receipt is
+missing when re-read, fails closed before the contract changes. Writers that do not take the lock
+(an agent or editor changing `progress.log` directly) are not serialised: an append that lands
+between the verb's read and its rename can be lost, as with any concurrent editor.
 
 ### Adoption
 
@@ -220,6 +265,8 @@ and final validation until a human runs the verbs, or adopts receipts, in each c
 where the check runs. CI that runs the gate needs its own receipts, made with `TUIG_HUMAN_CI=1`
 by someone who reviewed the contract. Any edit to agreed text needs a fresh human decision.
 New error codes: `TUIG_E_HUMAN_REQUIRED`, `TUIG_E_HUMAN_DECLINED`, `TUIG_E_RECEIPT`,
-`TUIG_E_RECEIPT_LOCKED`, `TUIG_E_RECEIPT_UNVERIFIED`, `TUIG_E_CONTRACT_ITEM` and
-`TUIG_E_CONTRACT_CHANGED`. Changing what a hash covers needs a new
+`TUIG_E_RECEIPT_LOCKED`, `TUIG_E_RECEIPT_UNVERIFIED`, `TUIG_E_RECEIPT_TOO_LARGE`,
+`TUIG_E_CONTRACT_ITEM`, `TUIG_E_CONTRACT_CHANGED`, `TUIG_E_CONTRACT_TOO_LARGE` and
+`TUIG_E_CONTRACT_WRITE`. A store or contract file at its size limit stops further verbs until a
+human reduces it. Changing what a hash covers needs a new
 version tag and a new decision.
