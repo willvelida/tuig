@@ -60,7 +60,7 @@
             "items": {
               "type": "string",
               "maxLength": 100,
-              "pattern": "^[a-z0-9]+\\*?( [a-z0-9]+\\*?)*$"
+              "pattern": "^[a-z0-9]+( [a-z0-9]+)*$"
             },
             "description": "The record must also name the subject of the conflict with one of these terms."
           },
@@ -97,7 +97,7 @@
                   "items": {
                     "type": "string",
                     "maxLength": 100,
-                    "pattern": "^[a-z0-9]+\\*?( [a-z0-9]+\\*?)*$"
+                    "pattern": "^[a-z0-9]+( [a-z0-9]+)*$"
                   },
                   "description": "Side-specific phrases that name this reading on their own. They must be bound to the topic, never a generic word."
                 },
@@ -120,9 +120,9 @@
                         "items": {
                           "type": "string",
                           "maxLength": 100,
-                          "pattern": "^[a-z0-9]+\\*?( [a-z0-9]+\\*?)*$"
+                          "pattern": "^[a-z0-9]+( [a-z0-9]+)*$"
                         },
-                        "description": "Generic words such as reject*."
+                        "description": "Generic words such as reject, rejects or rejected."
                       },
                       "anchors": {
                         "type": "array",
@@ -132,7 +132,7 @@
                         "items": {
                           "type": "string",
                           "maxLength": 100,
-                          "pattern": "^[a-z0-9]+\\*?( [a-z0-9]+\\*?)*$"
+                          "pattern": "^[a-z0-9]+( [a-z0-9]+)*$"
                         },
                         "description": "Topic words the term must be bound to."
                       },

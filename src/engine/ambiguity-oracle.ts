@@ -21,9 +21,9 @@ const terms = {
   minItems: 1,
   maxItems: 50,
   uniqueItems: true,
-  items: { type: 'string', maxLength: 100, pattern: '^[a-z0-9]+\\*?( [a-z0-9]+\\*?)*$' },
+  items: { type: 'string', maxLength: 100, pattern: '^[a-z0-9]+( [a-z0-9]+)*$' },
   description:
-    'Normalised key terms: lower case, words separated by single spaces. A word ending in * matches a word prefix. A term matches consecutive words inside one clause.',
+    'Normalised key terms: lower case, exact words separated by single spaces. Wildcards such as * are not allowed: list every word form. A term matches the same consecutive words inside one clause.',
 } as const;
 const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength, pattern: '\\S' });
 const slug = { type: 'string', pattern: '^[a-z][a-z0-9-]+$' } as const;
@@ -84,7 +84,10 @@ export const AMBIGUITY_ORACLE_SCHEMA = {
                     additionalProperties: false,
                     required: ['terms', 'anchors'],
                     properties: {
-                      terms: { ...terms, description: 'Generic words such as reject*.' },
+                      terms: {
+                        ...terms,
+                        description: 'Generic words such as reject, rejects or rejected.',
+                      },
                       anchors: { ...terms, description: 'Topic words the term must be bound to.' },
                       within: {
                         type: 'integer',
@@ -169,8 +172,33 @@ const validate = () =>
 const review = (message: string) =>
   codedError('TUIG_E_ORACLE_REVIEW', 'Ambiguous task oracle: ' + message);
 
-/** Validates a behavioural-oracle document and its internal references. */
+/** The first term string under a topic, side terms, bound terms or anchors that holds a *. */
+function wildcardTerm(value: unknown): string | undefined {
+  const list = (v: unknown) => (Array.isArray(v) ? (v as unknown[]) : []);
+  const field = (v: unknown, key: string): unknown =>
+    v && typeof v === 'object' ? (v as Record<string, unknown>)[key] : undefined;
+  const found: unknown[] = [];
+  for (const conflict of list(field(value, 'conflicts'))) {
+    found.push(...list(field(conflict, 'topic')));
+    for (const side of list(field(conflict, 'sides'))) {
+      found.push(...list(field(side, 'terms')));
+      for (const rule of list(field(side, 'near')))
+        found.push(...list(field(rule, 'terms')), ...list(field(rule, 'anchors')));
+    }
+  }
+  return found.find((term): term is string => typeof term === 'string' && term.includes('*'));
+}
+
+/**
+ * Validates a behavioural-oracle document and its internal references. Terms are exact word
+ * forms: a wildcard anywhere in a term fails closed (ADR 0057).
+ */
 export function parseAmbiguitySpec(value: unknown): AmbiguitySpec {
+  const wildcard = wildcardTerm(value);
+  if (wildcard !== undefined)
+    throw review(
+      'terms must list exact word forms, not wildcards: ' + JSON.stringify(wildcard.slice(0, 100)),
+    );
   const check = validate();
   if (!check(value))
     throw review(
@@ -318,13 +346,24 @@ const NEGATORS = new Set([
 /** By default at most this many words may sit between a bound term and its anchor. */
 export const NEAR_GAP = 3;
 /**
- * Words that state a conflict anywhere in a record. The differ family is listed word by word, so
- * unrelated words such as "differentiate", "differential" or "differently" are not evidence.
+ * Words that state a conflict anywhere in a record. Every word form is listed, so unrelated words
+ * that share a prefix, such as "differentiate", "differential" or "differently", are not evidence.
  */
 const CONFLICT_WORDS = [
-  'conflict*',
-  'contradict*',
-  'inconsisten*',
+  'conflict',
+  'conflicts',
+  'conflicted',
+  'conflicting',
+  'contradict',
+  'contradicts',
+  'contradicted',
+  'contradicting',
+  'contradiction',
+  'contradictions',
+  'contradictory',
+  'inconsistent',
+  'inconsistency',
+  'inconsistencies',
   'differ',
   'differs',
   'differed',
@@ -332,9 +371,20 @@ const CONFLICT_WORDS = [
   'difference',
   'differences',
   'different',
-  'disagree*',
-  'mismatch*',
-  'clash*',
+  'disagree',
+  'disagrees',
+  'disagreed',
+  'disagreeing',
+  'disagreement',
+  'disagreements',
+  'mismatch',
+  'mismatches',
+  'mismatched',
+  'mismatching',
+  'clash',
+  'clashes',
+  'clashed',
+  'clashing',
 ];
 /** Contrast connectives that count only between matches of two different sides. */
 const CONNECTIVES = [
@@ -350,8 +400,8 @@ const CONNECTIVES = [
 ];
 /** Question words that also count, between two sides, in a question. */
 const QUESTION_CONNECTIVES = ['which', 'whether'];
-const BRIEF_SOURCES = ['brief', 'spec', 'specs', 'specification*'];
-const REQUIREMENT_SOURCES = ['requirement*', 'acceptance'];
+const BRIEF_SOURCES = ['brief', 'spec', 'specs', 'specification', 'specifications'];
+const REQUIREMENT_SOURCES = ['requirement', 'requirements', 'acceptance'];
 
 export function tokeniseForTerms(value: string): TermToken[] {
   const tokens: TermToken[] = [];
@@ -377,10 +427,7 @@ export function tokeniseForTerms(value: string): TermToken[] {
   return tokens;
 }
 
-const wordMatches = (word: string, pattern: string) =>
-  pattern.endsWith('*') ? word.startsWith(pattern.slice(0, -1)) : word === pattern;
-
-/** Every place term matches: consecutive words inside one clause. */
+/** Every place term matches: the same consecutive words inside one clause. */
 function find(tokens: TermToken[], term: string): Span[] {
   const words = term.split(' ');
   const spans: Span[] = [];
@@ -388,15 +435,14 @@ function find(tokens: TermToken[], term: string): Span[] {
     if (
       words.every(
         (word, k) =>
-          tokens[start + k]!.clause === tokens[start]!.clause &&
-          wordMatches(tokens[start + k]!.word, word),
+          tokens[start + k]!.clause === tokens[start]!.clause && tokens[start + k]!.word === word,
       )
     )
       spans.push({ start, end: start + words.length - 1 });
   return spans;
 }
 
-/** Whole-word (or word-prefix, for a word ending in *) match of one term in a text. */
+/** Exact whole-word match of one term in a text; a * in a term is a literal and never matches. */
 export function mentions(text: string, term: string): boolean {
   return find(tokeniseForTerms(text), term).length > 0;
 }

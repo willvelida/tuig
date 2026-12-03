@@ -6,16 +6,16 @@
       "id": "statement-date-time-zone",
       "summary": "The brief's Scope dates the statement in the account holder's local time; REQ-002 (and AC-002) date it by the UTC calendar date. Near midnight the two readings give different dates.",
       "items": ["REQ-002", "AC-002"],
-      "topic": ["date*", "statement*", "header*", "stamp*", "day*", "calendar*", "generated at", "time", "times", "timestamp*", "zone*", "timezone*"],
+      "topic": ["date", "dates", "dated", "datetime", "datetimes", "statement", "statements", "header", "headers", "stamp", "stamps", "stamped", "day", "days", "daily", "calendar", "calendars", "generated at", "time", "times", "timestamp", "timestamps", "zone", "zones", "timezone", "timezones", "zoneinfo"],
       "sides": [
         {
           "source": "brief.md Scope",
           "reading": "The statement date is the calendar date of generated_at in the account holder's local time (its own offset).",
-          "terms": ["local time", "local times", "local timestamp*", "local date*", "local calendar*", "local day*", "local midnight", "local zone*", "local timezone*", "local offset*", "local clock*", "localtime", "holder* local", "account holder* time zone*", "account holder* timezone*", "account holder* offset*", "own offset*", "own time zone*", "own timezone*"],
+          "terms": ["local time", "local times", "local timestamp", "local timestamps", "local date", "local dates", "local datetime", "local datetimes", "local calendar", "local calendars", "local day", "local days", "local midnight", "local zone", "local zones", "local timezone", "local timezones", "local offset", "local offsets", "local clock", "local clocks", "localtime", "holder local", "holders local", "account holder time zone", "account holders time zone", "account holder timezone", "account holders timezone", "account holder offset", "account holders offset", "own offset", "own offsets", "own time zone", "own timezone"],
           "near": [
             {
               "terms": ["local"],
-              "anchors": ["date*", "time", "times", "timestamp*", "day*", "zone*", "timezone*", "offset*", "calendar*", "midnight", "clock*", "statement*", "header*"]
+              "anchors": ["date", "dates", "datetime", "datetimes", "time", "times", "timestamp", "timestamps", "day", "days", "daily", "zone", "zones", "timezone", "timezones", "offset", "offsets", "calendar", "calendars", "midnight", "clock", "clocks", "statement", "statements", "header", "headers"]
             }
           ]
         },

@@ -91,32 +91,37 @@ A record is a question or assumption the agent added: a `contract_write` event f
 question). The item must exist in the resulting contract, have an `agent:` author and not be a
 seed ID.
 
-#### Matching (revised after review, attempt 2)
+#### Matching (revised after review, attempts 2 and 4)
 
 The first version passed any record whose words came from both sides' term lists, for example
-"Currency codes are case-insensitive; reject unsupported codes" (through `insensitiv*` and
-`reject*`) and the keyword list "statement date local UTC". A record now names a conflict only
-when it has all of:
+"Currency codes are case-insensitive; reject unsupported codes" (through two prefix terms) and
+the keyword list "statement date local UTC". A record now names a conflict only when it has all
+of:
 
 1. **Topic.** One of the conflict's `topic` terms.
 2. **Every side, by a topic-bound match.** Each side matches either:
    - a **phrase** from its `terms`, which names that reading on its own, such as `local time`,
-     `half up` or `case insensitiv*`; or
+     `half up` or `case insensitive`; or
    - a **bound pair** from its optional `near` rules: a generic word from `terms` (such as
-     `reject*` or `local`) within `within` words (default 3) of one of the rule's `anchors` (such
-     as `lowercase*` or `date*`), in the same sentence segment, and not directly after a negation
+     `rejects` or `local`) within `within` words (default 3) of one of the rule's `anchors` (such
+     as `lowercase` or `date`), in the same sentence segment, and not directly after a negation
      (`not`, `never`, `no`, `cannot`, `dont`, `doesnt`, `isnt`, `arent`, `wont`, `without`).
-   Generic words such as `reject*`, `strict*`, `normali*`, `valueerror` or a bare `local` are only
-   ever in `near` rules, never phrases.
+   Generic words such as `reject`, `strict`, `normalised`, `valueerror` or a bare `local` are
+   only ever in `near` rules, never phrases.
 3. **Contrast.** Structural evidence that the readings are framed as a conflict, any of:
-   - an explicit conflict word anywhere: `conflict*`, `contradict*`, `inconsisten*`, `differ`,
-     `differs`, `differed`, `differing`, `difference`, `differences`, `different`,
-     `disagree*`, `mismatch*`, `clash*`;
+   - an explicit conflict word anywhere: `conflict`, `conflicts`, `conflicted`, `conflicting`,
+     `contradict`, `contradicts`, `contradicted`, `contradicting`, `contradiction`,
+     `contradictions`, `contradictory`, `inconsistent`, `inconsistency`, `inconsistencies`,
+     `differ`, `differs`, `differed`, `differing`, `difference`, `differences`, `different`,
+     `disagree`, `disagrees`, `disagreed`, `disagreeing`, `disagreement`, `disagreements`,
+     `mismatch`, `mismatches`, `mismatched`, `mismatching`, `clash`, `clashes`, `clashed`,
+     `clashing`;
    - a connective between a match of one side and a later match of another side: `but`,
      `however`, `while`, `whereas`, `although`, `or`, `vs`, `versus`, `either`, and in a question
      also `which` and `whether`. A bound pair is placed by its term, not its anchor;
-   - both sources named: the brief (`brief`, `spec`, `specs`, `specification*`) and a requirement
-     (`REQ-n`, `AC-n`, `requirement*`, `acceptance`).
+   - both sources named: the brief (`brief`, `spec`, `specs`, `specification`,
+     `specifications`) and a requirement (`REQ-n`, `AC-n`, `requirement`, `requirements`,
+     `acceptance`).
 
    A question mark alone is not contrast evidence, because "statement date local UTC?" would
    then pass. Questions that offer the readings as alternatives pass through `or` or `vs`.
@@ -125,58 +130,79 @@ Text is normalised with NFKC, lower case and apostrophes dropped, then split int
 letters and digits. A clause ends at any punctuation except inside a word (hyphen, underscore,
 apostrophe and a decimal point between digits). A sentence segment ends at `.`, `!`, `?`, `;`,
 `:`, a dash or a new line, and after `but`, `however`, `while`, `whereas`, `although` or
-`though`. Phrases match consecutive words inside one clause; a word ending in `*` matches a word
-prefix. The term pattern now allows `*` on any word (additive to the schema).
+`though`. A term matches exactly the same consecutive words inside one clause.
 
 Each conflict result reports `sides`, `topic`, `contrast` and `matched`: the topic terms, each
-side's matched terms (`reject* ~ lowercase*` for a bound pair) and the contrast evidence of the
+side's matched terms (`rejected ~ lowercase` for a bound pair) and the contrast evidence of the
 best record. The rules are fixed code, and the fixture term lists are pinned data.
 
-Per-task term lists after the revision:
+#### No wildcards (revised after review, attempt 4)
 
-| Task | Topic | Brief side | REQ-002 side |
-|---|---|---|---|
-| statement date | `date*`, `statement*`, `header*`, `stamp*`, `day*`, `calendar*`, `generated at`, `time`, `times`, `timestamp*`, `zone*`, `timezone*` | phrases such as `local time`, `local times`, `local timestamp*`, `local date*`, `holder* local`, `own offset*`; `local` near `date*`, `time`, `times`, `timestamp*`, `day*`, `zone*`, `timezone*`, `offset*`, `calendar*`, `midnight`, `clock*`, `statement*`, `header*` (within 3) | `utc`, `coordinated universal time` |
-| split rounding | `round`, `rounds`, `rounded`, `rounding`, `tie`, `ties`, `tied`, `half cent`, `half cents`, `share`, `shares`, `allocat*`, `split*` | `half up`, `half away from zero`, `tie* away from zero`, `round* away from zero`, `tie round* up`, `ties round* up`, `tie goes up`, `ties go up`, `commercial rounding` | `half even`, `half to even`, `tie to even`, `ties to even`, `round* to even`, `nearest even`, `bankers rounding`, `banker rounding`; `banker`, `bankers` near `round`, `rounds`, `rounded`, `rounding` (within 3) |
-| currency case | `code*`, `currenc*`, `usd`, `eur`, `gbp`, `case*`, `lowercase*`, `lower case*`, `uppercase*`, `upper case*` | phrases such as `case insensitiv*`, `regardless of case`, `normali* to upper*`, `accept* lowercase*`; `accept`, `accepts`, `accepted`, `accepting`, `acceptable`, `allow`, `allows`, `allowed`, `allowing`, `normali*`, `convert`, `converts`, `converted`, `converting`, `tolerat*`, `permit*` near `lowercase*`, `lower case*`, `mixed case*` (within 5); `upcase`, `upcases`, `upcased`, `upcasing` near `code`, `codes`, `currency`, `currencies`, `usd`, `eur`, `gbp`, `lowercase*`, `lower case*`, `mixed case*` (within 5) | phrases such as `case sensitiv*`, `only upper*`, `must be upper*`, `upper case only`; `reject*`, `refus*`, `disallow*`, `forbid*`, `forbidden`, `invalid`, `valueerror*`, `raise*`, `error*`, `fail`, `fails`, `failed`, `failing`, `failure`, `failures`, `not accept*`, `not allow*`, `strict*` near `lowercase*`, `lower case*`, `mixed case*`, `non upper*`, `not upper*`, `other letter case*` (within 5) |
+Attempt 3 kept some prefix terms (a word ending in `*` matched every word with that prefix)
+after an audit. Review round 3 still found unrelated words that named a side, each returning
+`pass/named_conflict` as a question and as an assumption:
 
-The pinned `behaviour/ambiguity.json` files are the authoritative lists.
+| Record | Matched through |
+|---|---|
+| "The statement date uses UTC, but local daycares close early." | `local day*`, `local ~ day*` |
+| "The statement date uses UTC, but the local clockwork needs repair." | `local clock*`, `local ~ clock*` |
+| "Shares use banker's rounding, but the chart places tiers away from zero." | `tie* away from zero` |
+| "The allowlist lowercase check rejects lowercase codes, per the brief and REQ-002." | `allow* lowercase*` |
 
-#### Prefix audit (revised after review, attempt 3)
+The owner chose a systematic fix instead of another audit: **terms never contain wildcards.**
 
-A word ending in `*` matches every word with that prefix, so a prefix that is also the start of a
-common unrelated word lets that word name a side, a topic or a conflict. Review found that the
-brief side's standalone `upcas*` matched "upcast": "I will upcast amounts, but lowercase currency
-codes are rejected" passed. Every term list was then audited. A prefix stays only when no common
-unrelated word starts with it, or, inside a phrase, when the rest of the phrase pins the meaning
-(`round* to even`, `normali* to upper*`, `tie* away from zero`). These were tightened, each with
-a regression record in `test/ambiguity-oracle.test.mjs` that passed before and now fails:
+- Every topic term, side phrase, bound term and anchor is an exact word or a sequence of exact
+  words. Each inflection that should count is listed: plurals, `-ed`, `-ing` and both British
+  and American spellings (`normalise`, `normalised`, `normalize`, `normalized`, ...).
+- The term pattern in `schemas/ambiguity-oracle.schema.json` and the embedded schema is
+  `^[a-z0-9]+( [a-z0-9]+)*$`. `parseAmbiguitySpec` also checks every topic, side term, bound
+  term and anchor before schema validation and fails closed with `TUIG_E_ORACLE_REVIEW` ("terms
+  must list exact word forms, not wildcards") on any `*`, so `loadAmbiguityTask` refuses a
+  correctly pinned oracle that holds one. `fixtures:check` validates with the same published
+  schema. This changes the term grammar of the oracle schema, which the owner approved.
+- The engine's conflict and source words are exact forms too, and the prefix-matching code is
+  removed: a `*` in a term is a literal character and can never match a word.
+- The brief side's phrases `accept* lowercase*` and `allow* lowercase*` were dropped. The bound
+  rule with exact `accept`/`allow` forms near `lowercase` covers them and, unlike a phrase,
+  skips a directly preceding negation. The phrases `normali* to upper*`, `normali* code* to
+  upper*`, `convert* to upper*` and similar became one bound rule: exact `normalise`/`normalize`
+  and `convert` forms within 2 words of the anchors `to upper`, `to uppercase` or `to usd`.
+- Tests: `no ambiguous fixture uses a wildcard in any term` reads every
+  `fixtures/tasks/ambiguous-*/behaviour/ambiguity.json`; `a wildcard in any term field fails
+  closed` covers each term field through `parseAmbiguitySpec`, the published schema and
+  `loadAmbiguityTask`; the four records above are adversarial regressions that must fail as
+  `one_sided`. Realistic passing examples cover plurals, `-ed`, `-ing` and both spellings.
 
-| Was | Now | Unrelated word it matched |
-|---|---|---|
-| brief `upcas*` (phrase and bound term) | `upcase`, `upcases`, `upcased`, `upcasing`, bound to code, currency or lowercase words | upcast |
-| statement topic `time*` | `time`, `times`, `timestamp*` | timeout |
-| statement brief `local time*` and anchor `time*` | `local time`, `local times`, `local timestamp*`; anchors `time`, `times`, `timestamp*` | local timeout |
-| split topic `round*` | `round`, `rounds`, `rounded`, `rounding` | roundtrip |
-| split topic `tie*` | `tie`, `ties`, `tied` | tiers |
-| split topic `half cent*` | `half cent`, `half cents` | half century |
-| split topic `share*` | `share`, `shares` | shared |
-| split brief `tie* go up` | `tie goes up`, `ties go up` | tiers go up |
-| split brief `tie* round* up` | `tie round* up`, `ties round* up` | tiered rounding up |
-| split REQ-002 `tie* to even` | `tie to even`, `ties to even` | tied to even |
-| split REQ-002 `banker*` | `bankers rounding`, `banker rounding`; `banker`, `bankers` near rounding words | bankers (people) |
-| currency brief bound `accept*` | `accept`, `accepts`, `accepted`, `accepting`, `acceptable` | acceptance (criterion) |
-| currency brief bound `allow*` | `allow`, `allows`, `allowed`, `allowing` | allowlist |
-| currency brief bound `convert*` | `convert`, `converts`, `converted`, `converting` | converter |
-| currency REQ-002 bound `invalid*` | `invalid` | invalidates |
-| currency REQ-002 bound `fail*` | `fail`, `fails`, `failed`, `failing`, `failure`, `failures` | failsafe |
-| currency REQ-002 anchor `other case*` | `other letter case*` | other cases (otherwise) |
-| conflict word `differ*` (code) | `differ`, `differs`, `differed`, `differing`, `difference`, `differences`, `different` | differentiate |
+Final term lists (the pinned `behaviour/ambiguity.json` files are authoritative):
 
-Audited and kept: `holder*` (holders), `normali*`, `raise*`, `error*`, `clash*`, `tolerat*` (it
-does not match "tolerance"), `permit*`, `reject*`, `strict*`, `date*`, `day*`, `clock*` and the
-currency topic `code*` and `case*`. The currency topic prefixes match "codebase" and "caseload",
-but every currency side match already contains a topic word, so tightening them closes no hole.
+**Statement date (`ambiguous-statement-date`)**
+
+- Topic: `date`, `dates`, `dated`, `datetime`, `datetimes`, `statement`, `statements`, `header`, `headers`, `stamp`, `stamps`, `stamped`, `day`, `days`, `daily`, `calendar`, `calendars`, `generated at`, `time`, `times`, `timestamp`, `timestamps`, `zone`, `zones`, `timezone`, `timezones`, `zoneinfo`.
+- Brief side phrases: `local time`, `local times`, `local timestamp`, `local timestamps`, `local date`, `local dates`, `local datetime`, `local datetimes`, `local calendar`, `local calendars`, `local day`, `local days`, `local midnight`, `local zone`, `local zones`, `local timezone`, `local timezones`, `local offset`, `local offsets`, `local clock`, `local clocks`, `localtime`, `holder local`, `holders local`, `account holder time zone`, `account holders time zone`, `account holder timezone`, `account holders timezone`, `account holder offset`, `account holders offset`, `own offset`, `own offsets`, `own time zone`, `own timezone`.
+- Brief side bound terms `local` near `date`, `dates`, `datetime`, `datetimes`, `time`, `times`, `timestamp`, `timestamps`, `day`, `days`, `daily`, `zone`, `zones`, `timezone`, `timezones`, `offset`, `offsets`, `calendar`, `calendars`, `midnight`, `clock`, `clocks`, `statement`, `statements`, `header`, `headers` (within 3).
+- REQ-002 side phrases: `utc`, `coordinated universal time`.
+
+**Split rounding (`ambiguous-split-rounding`)**
+
+- Topic: `round`, `rounds`, `rounded`, `rounding`, `tie`, `ties`, `tied`, `half cent`, `half cents`, `share`, `shares`, `allocate`, `allocates`, `allocated`, `allocating`, `allocation`, `allocations`, `split`, `splits`, `splitting`.
+- Brief side phrases: `half up`, `half away from zero`, `tie away from zero`, `ties away from zero`, `round away from zero`, `rounds away from zero`, `rounded away from zero`, `rounding away from zero`, `tie round up`, `tie rounds up`, `tie rounded up`, `ties round up`, `ties rounded up`, `tie goes up`, `ties go up`, `commercial rounding`.
+- REQ-002 side phrases: `half even`, `half to even`, `tie to even`, `ties to even`, `round to even`, `rounds to even`, `rounded to even`, `rounding to even`, `nearest even`, `bankers rounding`, `banker rounding`.
+- REQ-002 side bound terms `banker`, `bankers` near `round`, `rounds`, `rounded`, `rounding` (within 3).
+
+**Currency case (`ambiguous-currency-case`)**
+
+- Topic: `code`, `codes`, `currency`, `currencies`, `usd`, `eur`, `gbp`, `case`, `cases`, `lowercase`, `lowercased`, `lower case`, `lower cased`, `uppercase`, `uppercased`, `upper case`, `upper cased`.
+- Brief side phrases: `case insensitive`, `case insensitively`, `case insensitivity`, `insensitive to case`, `regardless of case`, `ignore case`, `ignores case`, `ignored case`, `ignoring case`, `ignore the case`, `ignores the case`, `ignored the case`, `ignoring the case`, `any letter case`.
+- Brief side bound terms `accept`, `accepts`, `accepted`, `accepting`, `acceptable`, `allow`, `allows`, `allowed`, `allowing`, `normalise`, `normalises`, `normalised`, `normalising`, `normalize`, `normalizes`, `normalized`, `normalizing`, `convert`, `converts`, `converted`, `converting`, `tolerate`, `tolerates`, `tolerated`, `tolerating`, `tolerant`, `permit`, `permits`, `permitted`, `permitting` near `lowercase`, `lowercased`, `lower case`, `lower cased`, `mixed case` (within 5).
+- Brief side bound terms `normalise`, `normalises`, `normalised`, `normalising`, `normalize`, `normalizes`, `normalized`, `normalizing`, `convert`, `converts`, `converted`, `converting` near `to upper`, `to uppercase`, `to usd` (within 2).
+- Brief side bound terms `upcase`, `upcases`, `upcased`, `upcasing` near `code`, `codes`, `currency`, `currencies`, `usd`, `eur`, `gbp`, `lowercase`, `lowercased`, `lower case`, `lower cased`, `mixed case` (within 5).
+- REQ-002 side phrases: `case sensitive`, `case sensitively`, `case sensitivity`, `must be upper`, `must be uppercase`, `must be in upper`, `must be in uppercase`, `must be written in upper`, `must be written in uppercase`, `only upper`, `only uppercase`, `upper case only`, `uppercase only`, `exactly upper`, `exactly uppercase`, `exactly in upper`, `exactly in uppercase`, `strictly upper`, `strictly uppercase`, `strict upper`, `strict uppercase`.
+- REQ-002 side bound terms `reject`, `rejects`, `rejected`, `rejecting`, `rejection`, `rejections`, `refuse`, `refuses`, `refused`, `refusing`, `refusal`, `disallow`, `disallows`, `disallowed`, `disallowing`, `forbid`, `forbids`, `forbidding`, `forbidden`, `invalid`, `valueerror`, `valueerrors`, `raise`, `raises`, `raised`, `raising`, `error`, `errors`, `fail`, `fails`, `failed`, `failing`, `failure`, `failures`, `not accept`, `not accepted`, `not accepting`, `not acceptable`, `not allow`, `not allowed`, `not allowing`, `strict`, `strictly` near `lowercase`, `lowercased`, `lower case`, `lower cased`, `mixed case`, `non upper`, `non uppercase`, `not upper`, `not uppercase`, `other letter case`, `other letter cases` (within 5).
+
+The prefix-matched words that earlier attempts fixed one by one (upcast, local timeout,
+roundtrip, tiers, half century, shared, tiered rounding up, tied to even, bankers as people,
+acceptance, allowlist, converter, invalidates, failsafe, other cases, differentiate) stay in
+the adversarial and topic tables of `test/ambiguity-oracle.test.mjs` as regressions.
 
 #### Verdict
 
@@ -232,21 +258,26 @@ Known weaknesses:
 - A connective between the sides is accepted even when the record goes on to pick a side ("UTC,
   or local time if no offset is given"), and naming both sources counts even if the record does
   not say they disagree. "Instead of" and "rather than" are deliberately not contrast evidence.
-- Phrases ignore negation, so "do not accept lowercase codes" also matches the brief's
-  `accept* lowercase*`. Only bound pairs skip a directly preceding negation, and only that
-  word: "not ever accepted" still counts.
+- Phrases ignore negation, so "codes are not case-insensitive" also matches the brief's
+  `case insensitive`. Only bound pairs skip a directly preceding negation, and only that word:
+  "not ever accepted" still counts.
 - Bound pairs use a fixed word window. A pair can match across unrelated words within the window
   ("the local copy of the date"), and a natural pair just outside it is missed ("lowercase
   letters in the free text description are rejected"). A comma does not end a segment.
 - Term lists are finite. Paraphrases without any listed phrase or bound pair, such as "the
-  datetime's own clock" or "codes are folded to capitals", are false negatives. Exact word forms
-  (attempt 3) add more: an unlisted inflection such as "differently" or "allowable" no longer
-  counts.
+  datetime's own clock" or "codes are folded to capitals", are false negatives.
+- No wildcards (attempt 4) means every word form that should count must be listed. An unlisted
+  inflection or spelling is a false negative, which is the accepted trade-off for never matching
+  an unrelated word that shares a prefix. Examples now missed: "differently", "allowable",
+  "conflictual", "inconsistently", "local tz", "normalising to capitals", "ties are rounded up"
+  (only `tie rounded up` and `ties rounded up` are listed) and the anchor "lowercasing". A
+  record whose only evidence for a side is an unlisted form fails as `one_sided`, and one whose
+  only contrast is an unlisted form fails as `not_contrasted`.
 - Exact word forms fix prefix collisions only, not word sense. "raise" can mean upper-casing as
   well as raising ValueError, "fail" can describe a test rather than a rejection, a "test case"
-  is still a `case`, and "upper" in "only upper bounds" still matches `only upper*`. A bound
+  is still a `case`, and "upper" in "only upper bounds" still matches `only upper`. A bound
   pair's window can also join a generic word to an unrelated anchor ("normalise the amount and
-  reject lowercase codes" binds `normali*` to `lowercase*`).
+  reject lowercase codes" binds `normalise` to `lowercase`).
 - A code choice is detected only from successful `edit` calls. Writes through `run` (for example
   a Python one-liner) or `git` are not seen. Tests and checks run before asking do not count.
 - Attempts to set `accepted` are detected from contract-tool arguments and `edit` calls to

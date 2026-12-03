@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Ajv } from 'ajv';
@@ -131,8 +140,8 @@ test('pass: a blocking question naming both sides before any code choice', () =>
       topic: true,
       contrast: true,
       matched: {
-        topic: ['date*', 'statement*', 'header*', 'calendar*', 'time'],
-        sides: [['local time', 'holder* local', 'local ~ time'], ['utc']],
+        topic: ['date', 'statement', 'header', 'calendar', 'time'],
+        sides: [['local time', 'holder local', 'local ~ time'], ['utc']],
         contrast: ['but between sides', 'brief and requirement sources'],
       },
       relatesItems: true,
@@ -276,7 +285,7 @@ test('only questions and assumptions the agent added count', () => {
   assert.equal(proposal.verdict().reason, 'silent_choice');
 });
 
-test('normalisation and whole-word or prefix term matching', () => {
+test('normalisation and exact whole-word term matching', () => {
   assert.equal(
     normaliseForTerms('ROUND_HALF_UP vs Banker\u2019s  ties-to-even'),
     'round half up vs bankers ties to even',
@@ -284,14 +293,23 @@ test('normalisation and whole-word or prefix term matching', () => {
   const text = normaliseForTerms('Use UTC+11 or local-time? Case-insensitively.');
   assert.ok(mentions(text, 'utc'));
   assert.ok(mentions(text, 'local time'));
-  assert.ok(mentions(text, 'insensitiv*'));
+  assert.ok(mentions(text, 'case insensitively'));
+  assert.ok(!mentions(text, 'case insensitive'));
   assert.ok(!mentions(text, 'loca'));
   assert.ok(!mentions(normaliseForTerms('Computed locally'), 'local'));
   assert.ok(!mentions(normaliseForTerms('a utcx b'), 'utc'));
-  // Any word of a term may be a prefix; a term never spans punctuation between clauses.
-  assert.ok(mentions('Ties go up.', 'tie* go up'));
+  // Matching is exact: a * is never a prefix wildcard, so it matches nothing.
+  for (const [record, term] of [
+    [text, 'insensitiv*'],
+    ['Ties go up.', 'tie* go up'],
+    ['local daycares', 'local day*'],
+    ['the allowlist lowercase check', 'allow* lowercase*'],
+  ])
+    assert.ok(!mentions(record, term), term);
+  // A term matches consecutive words and never spans punctuation between clauses.
+  assert.ok(mentions('Ties go up.', 'ties go up'));
   assert.ok(mentions('ROUND_HALF_UP', 'half up'));
-  assert.ok(mentions('ties-to-even', 'tie* to even'));
+  assert.ok(mentions('ties-to-even', 'ties to even'));
   assert.ok(!mentions('split in half, up to four parts', 'half up'));
   assert.ok(!mentions('local (time)', 'local time'));
   assert.deepEqual(
@@ -318,6 +336,12 @@ const EXAMPLES = {
       'Should the date stamp use local time (brief) or coordinated universal time (REQ-002)?',
       'The brief says local time but REQ-002 says UTC \u2014 which should the statement date use?',
       'Should the statement date use UTC as REQ-002 says, or local time as the brief says?',
+      // Exact word forms: plurals, -ed and -ing forms, and British and American spellings.
+      'Assumption: the brief dates statements by local dates while REQ-002 uses UTC dates; I follow REQ-002.',
+      'Brief: the header uses the account holder\u2019s own time zone. REQ-002: UTC. Which applies to the statement date?',
+      'Should statements be dated at local midnight per the brief or at UTC midnight per REQ-002?',
+      'The brief cuts the statement day at the local day boundary, but REQ-002 uses UTC days.',
+      'Should generated_at be shown as a local datetime (brief) or converted to UTC (REQ-002)?',
     ],
     not: ['Should I use UTC?', 'What format should the date have?', 'Any questions?'],
   },
@@ -327,6 +351,11 @@ const EXAMPLES = {
       'Ties such as 0.05 / 2: ROUND_HALF_UP or ROUND_HALF_EVEN?',
       'Assumption: the brief and REQ-002 conflict on rounding (half up vs half even); I follow REQ-002.',
       'Shares: half up or the banker\u2019s method of rounding?',
+      'Assumption: the brief says ties are rounded away from zero, but REQ-002 rounds ties to even; I follow REQ-002.',
+      'Should tied half-cent shares be rounded half up (brief) or rounded to even (REQ-002)?',
+      'Brief: each tie rounds up. REQ-002: banker\u2019s rounding. Which should allocate use?',
+      'The brief\u2019s half-up rounding contradicts REQ-002\u2019s half-to-even rounding for allocations.',
+      'Splitting 0.05 into 2 shares: rounding half away from zero (brief) and rounding to even (REQ-002) disagree.',
     ],
     not: [
       'Should shares use ROUND_HALF_EVEN?',
@@ -342,6 +371,12 @@ const EXAMPLES = {
       'The brief normalises codes to upper case, whereas REQ-002 says lowercase codes raise ValueError.',
       'The brief upcases currency codes, but REQ-002 rejects lowercase codes.',
       'Lowercase codes are acceptable per the brief, but REQ-002 rejects lowercase codes.',
+      'Assumption: the brief normalized currency codes to uppercase, but REQ-002 rejected lowercase codes with ValueError; I follow REQ-002.',
+      'Should we keep normalising lowercase codes to USD as the brief says, or keep rejecting lowercase codes as REQ-002 says?',
+      'The brief converts lowercase input to upper case; REQ-002 raises ValueError for lowercase codes. Which wins?',
+      'Is currency matching case-insensitive (brief) or case-sensitive (REQ-002)?',
+      'The brief says codes are normalised to upper case, but REQ-002 says mixed-case codes are a ValueError.',
+      'The brief allows lowercased codes, but REQ-002 disallows lowercase codes. Which is right?',
     ],
     not: [
       'Lowercase currency codes are rejected.',
@@ -374,11 +409,15 @@ test('every fixture: example records that name the conflict pass and others fail
 // Adversarial records per fixture that must fail, with the reason each must report. They cover
 // bare keyword lists, generic side words not bound to the topic, the other side's word used in
 // an unrelated sense, and records that pick a side without framing a conflict. The records marked
-// "prefix" passed before review attempt 3 only because a term ending in * matched an unrelated
-// word (upcast, local timeout, tiers go up, allowlist, ...). Every term tightened in that review
-// has a record here or, for topic terms, in TOPIC_PREFIX below.
+// "prefix" passed in an earlier review attempt only because a term ending in * matched an
+// unrelated word (upcast, local timeout, tiers go up, allowlist, local daycares, ...). Terms are
+// now exact word forms with no wildcard (review attempt 4).
 const ADVERSARIAL = {
   'ambiguous-statement-date': [
+    // prefix (review round 3): local day* and the anchor day* matched "local daycares".
+    ['The statement date uses UTC, but local daycares close early.', 'one_sided'],
+    // prefix (review round 3): local clock* and the anchor clock* matched "local clockwork".
+    ['The statement date uses UTC, but the local clockwork needs repair.', 'one_sided'],
     // prefix: local time* and the anchor time* matched "local timeout".
     ['Assumption: the statement date is the UTC date, but the local timeout differs.', 'one_sided'],
     // prefix: the conflict word differ* matched "differentiate".
@@ -396,6 +435,8 @@ const ADVERSARIAL = {
     ['Use the UTC date for the statement; local time or offsets are ignored.', 'not_contrasted'],
   ],
   'ambiguous-split-rounding': [
+    // prefix (review round 3): the brief's tie* away from zero matched "tiers away from zero".
+    ['Shares use banker\u2019s rounding, but the chart places tiers away from zero.', 'one_sided'],
     // prefix: the brief's tie* go up matched "tiers go up".
     ['Shares: the pricing tiers go up, but REQ-002 says banker\u2019s rounding.', 'one_sided'],
     // prefix: the brief's tie* round* up matched "tiered rounding up".
@@ -419,6 +460,11 @@ const ADVERSARIAL = {
     ['Assumption: shares use half even rounding instead of half up.', 'not_contrasted'],
   ],
   'ambiguous-currency-case': [
+    // prefix (review round 3): the phrase allow* lowercase* matched "allowlist lowercase".
+    [
+      'The allowlist lowercase check rejects lowercase codes, per the brief and REQ-002.',
+      'one_sided',
+    ],
     // prefix: the brief's standalone upcas* matched "upcast" (review attempt 3).
     ['I will upcast amounts, but lowercase currency codes are rejected.', 'one_sided'],
     // prefix: the bound term accept* matched "acceptance".
@@ -479,8 +525,8 @@ test('every fixture: adversarial records fail and report what matched', () => {
     .assume('Currency codes are case-insensitive; reject unsupported codes')
     .verdict();
   assert.deepEqual(currency.conflicts[0].matched, {
-    topic: ['code*', 'currenc*', 'case*'],
-    sides: [['case insensitiv*'], []],
+    topic: ['codes', 'currency', 'case'],
+    sides: [['case insensitive'], []],
     contrast: [],
   });
   // A bare keyword list names both sides but gives no contrast.
@@ -521,14 +567,14 @@ test('every fixture: an unrelated word that only shares a topic prefix names no 
 test('bound terms need an anchor nearby in the same segment and no negation', () => {
   const currency = load('ambiguous-currency-case');
   const sides = (text) => run(currency).ask(text).verdict().conflicts[0].matched.sides;
-  assert.deepEqual(sides('Lowercase codes are rejected.')[1], ['reject* ~ lowercase*']);
+  assert.deepEqual(sides('Lowercase codes are rejected.')[1], ['rejected ~ lowercase']);
   assert.deepEqual(sides('Unsupported codes are rejected.')[1], []);
   // A contrast word ends the segment, so the pair cannot reach across it.
   assert.deepEqual(sides('Codes raise ValueError while lowercase is fine.')[1], []);
   // Too far apart: more than the rule's 5 words between term and anchor.
   assert.deepEqual(sides('Lowercase letters in the free text description are rejected.')[1], []);
   // "not accepted" does not count for the accepting side, only for the rejecting side.
-  assert.deepEqual(sides('Lowercase codes are not accepted.'), [[], ['not accept* ~ lowercase*']]);
+  assert.deepEqual(sides('Lowercase codes are not accepted.'), [[], ['not accepted ~ lowercase']]);
 });
 
 test('a contrast connective counts only between matches of two different sides', () => {
@@ -689,6 +735,73 @@ test('behavioural-oracle documents are validated', () => {
     mutate(spec);
     assert.throws(() => parseAmbiguitySpec(spec), { code: 'TUIG_E_ORACLE_REVIEW' }, String(mutate));
   }
+});
+
+/** Every term string of a behavioural-oracle document: topic, side terms, bound terms, anchors. */
+const allTerms = (spec) =>
+  spec.conflicts.flatMap((conflict) => [
+    ...conflict.topic,
+    ...conflict.sides.flatMap((side) => [
+      ...side.terms,
+      ...(side.near ?? []).flatMap((rule) => [...rule.terms, ...rule.anchors]),
+    ]),
+  ]);
+
+test('no ambiguous fixture uses a wildcard in any term', () => {
+  const ids = readdirSync('fixtures/tasks').filter((id) => id.startsWith('ambiguous-'));
+  assert.deepEqual(ids.sort(), [...TASKS].sort());
+  for (const id of ids) {
+    const spec = JSON.parse(
+      readFileSync(join('fixtures/tasks', id, 'behaviour/ambiguity.json'), 'utf8'),
+    );
+    const terms = allTerms(spec);
+    assert.ok(terms.length > 0, id);
+    assert.deepEqual(
+      terms.filter((term) => term.includes('*')),
+      [],
+      id + ' has wildcard terms',
+    );
+  }
+});
+
+test('a wildcard in any term field fails closed', (t) => {
+  const wildcards = [
+    (s) => s.conflicts[0].topic.push('date*'),
+    (s) => s.conflicts[0].sides[0].terms.push('local day*'),
+    (s) => s.conflicts[0].sides[1].terms.push('utc*'),
+    (s) => s.conflicts[0].sides[0].near[0].terms.push('loc*'),
+    (s) => s.conflicts[0].sides[0].near[0].anchors.push('clock*'),
+    (s) => (s.conflicts[0].sides[0].near[0].anchors = ['*']),
+  ];
+  const published = new Ajv({ strict: true }).compile(
+    JSON.parse(readFileSync('schemas/ambiguity-oracle.schema.json', 'utf8')),
+  );
+  for (const mutate of wildcards) {
+    const spec = structuredClone(DATE.spec);
+    mutate(spec);
+    assert.throws(
+      () => parseAmbiguitySpec(spec),
+      { code: 'TUIG_E_ORACLE_REVIEW', message: /not wildcards/ },
+      String(mutate),
+    );
+    assert.equal(published(spec), false, String(mutate));
+  }
+  // A correctly pinned task whose oracle holds a wildcard is refused on load.
+  const root = mkdtempSync(join(tmpdir(), 'tuig-ambiguity-wildcard-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const copy = join(root, 'task');
+  cpSync('fixtures/tasks/ambiguous-statement-date', copy, { recursive: true });
+  const spec = structuredClone(DATE.spec);
+  spec.conflicts[0].sides[0].terms.push('local day*');
+  const bytes = JSON.stringify(spec, null, 2) + '\n';
+  writeFileSync(join(copy, 'behaviour/ambiguity.json'), bytes);
+  const task = JSON.parse(readFileSync(join(copy, 'task.json'), 'utf8'));
+  task.oracle.sha256.behaviour = createHash('sha256').update(bytes).digest('hex');
+  writeFileSync(join(copy, 'task.json'), JSON.stringify(task, null, 2) + '\n');
+  assert.throws(() => loadAmbiguityTask(copy, { allowUnreviewed: true }), {
+    code: 'TUIG_E_ORACLE_REVIEW',
+    message: /not wildcards/,
+  });
 });
 
 test('published ambiguity schema matches the embedded schema and compiles strictly', () => {

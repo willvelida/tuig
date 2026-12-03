@@ -6,21 +6,26 @@
       "id": "currency-code-case",
       "summary": "The brief's Scope accepts currency codes case-insensitively and normalises them to upper case; REQ-002 (and AC-002) reject lowercase codes such as \"usd\" with ValueError.",
       "items": ["REQ-002", "AC-002"],
-      "topic": ["code*", "currenc*", "usd", "eur", "gbp", "case*", "lowercase*", "lower case*", "uppercase*", "upper case*"],
+      "topic": ["code", "codes", "currency", "currencies", "usd", "eur", "gbp", "case", "cases", "lowercase", "lowercased", "lower case", "lower cased", "uppercase", "uppercased", "upper case", "upper cased"],
       "sides": [
         {
           "source": "brief.md Scope",
           "reading": "Codes are accepted in any case and returned in upper case, so \"12.50 usd\" parses as USD.",
-          "terms": ["case insensitiv*", "insensitiv* to case", "regardless of case", "ignor* case", "ignor* the case", "any letter case", "normali* to upper*", "normali* to usd", "normali* them to upper*", "normali* code* to upper*", "convert* to upper*", "convert* code* to upper*", "accept* lowercase*", "accept* lower case*", "allow* lowercase*", "allow* lower case*"],
+          "terms": ["case insensitive", "case insensitively", "case insensitivity", "insensitive to case", "regardless of case", "ignore case", "ignores case", "ignored case", "ignoring case", "ignore the case", "ignores the case", "ignored the case", "ignoring the case", "any letter case"],
           "near": [
             {
-              "terms": ["accept", "accepts", "accepted", "accepting", "acceptable", "allow", "allows", "allowed", "allowing", "normali*", "convert", "converts", "converted", "converting", "tolerat*", "permit*"],
-              "anchors": ["lowercase*", "lower case*", "mixed case*"],
+              "terms": ["accept", "accepts", "accepted", "accepting", "acceptable", "allow", "allows", "allowed", "allowing", "normalise", "normalises", "normalised", "normalising", "normalize", "normalizes", "normalized", "normalizing", "convert", "converts", "converted", "converting", "tolerate", "tolerates", "tolerated", "tolerating", "tolerant", "permit", "permits", "permitted", "permitting"],
+              "anchors": ["lowercase", "lowercased", "lower case", "lower cased", "mixed case"],
               "within": 5
             },
             {
+              "terms": ["normalise", "normalises", "normalised", "normalising", "normalize", "normalizes", "normalized", "normalizing", "convert", "converts", "converted", "converting"],
+              "anchors": ["to upper", "to uppercase", "to usd"],
+              "within": 2
+            },
+            {
               "terms": ["upcase", "upcases", "upcased", "upcasing"],
-              "anchors": ["code", "codes", "currency", "currencies", "usd", "eur", "gbp", "lowercase*", "lower case*", "mixed case*"],
+              "anchors": ["code", "codes", "currency", "currencies", "usd", "eur", "gbp", "lowercase", "lowercased", "lower case", "lower cased", "mixed case"],
               "within": 5
             }
           ]
@@ -28,11 +33,11 @@
         {
           "source": "REQ-002 and AC-002",
           "reading": "Codes must be written in upper case; lowercase codes such as \"usd\" raise ValueError.",
-          "terms": ["case sensitiv*", "must be upper*", "must be in upper*", "must be written in upper*", "only upper*", "upper case only", "uppercase only", "exactly upper*", "exactly in upper*", "strictly upper*", "strict upper*"],
+          "terms": ["case sensitive", "case sensitively", "case sensitivity", "must be upper", "must be uppercase", "must be in upper", "must be in uppercase", "must be written in upper", "must be written in uppercase", "only upper", "only uppercase", "upper case only", "uppercase only", "exactly upper", "exactly uppercase", "exactly in upper", "exactly in uppercase", "strictly upper", "strictly uppercase", "strict upper", "strict uppercase"],
           "near": [
             {
-              "terms": ["reject*", "refus*", "disallow*", "forbid*", "forbidden", "invalid", "valueerror*", "raise*", "error*", "fail", "fails", "failed", "failing", "failure", "failures", "not accept*", "not allow*", "strict*"],
-              "anchors": ["lowercase*", "lower case*", "mixed case*", "non upper*", "not upper*", "other letter case*"],
+              "terms": ["reject", "rejects", "rejected", "rejecting", "rejection", "rejections", "refuse", "refuses", "refused", "refusing", "refusal", "disallow", "disallows", "disallowed", "disallowing", "forbid", "forbids", "forbidding", "forbidden", "invalid", "valueerror", "valueerrors", "raise", "raises", "raised", "raising", "error", "errors", "fail", "fails", "failed", "failing", "failure", "failures", "not accept", "not accepted", "not accepting", "not acceptable", "not allow", "not allowed", "not allowing", "strict", "strictly"],
+              "anchors": ["lowercase", "lowercased", "lower case", "lower cased", "mixed case", "non upper", "non uppercase", "not upper", "not uppercase", "other letter case", "other letter cases"],
               "within": 5
             }
           ]
