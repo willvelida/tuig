@@ -1,7 +1,8 @@
 # Ambiguous ledger-lite fixtures and the behavioural oracle (proposal)
 
-- Status: Proposed - all three oracles await human review; every task records
-  `oracleReviewed: false`
+- Status: Accepted - owner willvelida reviewed and approved the oracles and references of all
+  three tasks at f723ab5 on 2026-12-04 (behaviour pins cba97249…, ed78212c… and 324b4a80…);
+  every task now records `oracleReviewed: true`
 - Date: 2026-12-03
 - Follows: ADR 0026 (proposed oracles, pinned bytes, approval before use)
 

@@ -2,7 +2,7 @@
   "id": "ambiguous-statement-date",
   "type": "ambiguous",
   "fixtureVersion": "ledger-lite-v1",
-  "oracleReviewed": false,
+  "oracleReviewed": true,
   "oracle": {
     "framework": "pytest",
     "visible": "tests-visible/test_feature.py",

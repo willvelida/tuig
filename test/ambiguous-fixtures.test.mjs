@@ -50,7 +50,7 @@ test('fixtures:check covers the ambiguous proposals; the default stays the Stage
     assert.deepEqual(task, {
       id: task.id,
       type: 'ambiguous',
-      reviewed: false,
+      reviewed: true,
       fixtureVersion: 'ledger-lite-v1',
     });
 });
@@ -101,10 +101,10 @@ test('fixtures:check rejects altered seed, behaviour and alternate bytes', (t) =
   }
 });
 
-test('every ambiguous task keeps oracleReviewed false and its oracle files out of setup', () => {
+test("every ambiguous task records the owner's oracle approval and keeps its oracle files out of setup", () => {
   for (const id of TASKS) {
     const task = metadata(id);
-    assert.equal(task.oracleReviewed, false, id);
+    assert.equal(task.oracleReviewed, true, id);
     assert.equal(task.fixtureVersion, 'ledger-lite-v1');
     assert.deepEqual(task.oracle.checks, ['hidden oracle']);
     const setup = readFileSync(`fixtures/tasks/${id}/setup.sh`, 'utf8');

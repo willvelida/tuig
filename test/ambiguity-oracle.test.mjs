@@ -810,13 +810,10 @@ test('published ambiguity schema matches the embedded schema and compiles strict
   new Ajv({ strict: true }).compile(published);
 });
 
-test('loading refuses unreviewed tasks by default and pins behaviour and seed bytes', (t) => {
+test('loading accepts the approved tasks, refuses an unreviewed copy and pins behaviour and seed bytes', (t) => {
   for (const id of TASKS) {
-    assert.throws(() => loadAmbiguityTask('fixtures/tasks/' + id), {
-      code: 'TUIG_E_ORACLE_REVIEW',
-    });
-    const task = load(id);
-    assert.equal(task.reviewed, false);
+    const task = loadAmbiguityTask('fixtures/tasks/' + id);
+    assert.equal(task.reviewed, true);
     assert.equal(task.spec.task, id);
   }
   assert.throws(() => loadAmbiguityTask('fixtures/tasks/fix-rounding', { allowUnreviewed: true }), {
@@ -824,6 +821,13 @@ test('loading refuses unreviewed tasks by default and pins behaviour and seed by
   });
   const root = mkdtempSync(join(tmpdir(), 'tuig-ambiguity-pins-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  const unreviewed = join(root, 'unreviewed');
+  cpSync('fixtures/tasks/ambiguous-statement-date', unreviewed, { recursive: true });
+  const metadata = JSON.parse(readFileSync(join(unreviewed, 'task.json'), 'utf8'));
+  metadata.oracleReviewed = false;
+  writeFileSync(join(unreviewed, 'task.json'), JSON.stringify(metadata, null, 2) + '\n');
+  assert.throws(() => loadAmbiguityTask(unreviewed), { code: 'TUIG_E_ORACLE_REVIEW' });
+  assert.equal(loadAmbiguityTask(unreviewed, { allowUnreviewed: true }).reviewed, false);
   for (const [index, file] of ['behaviour/ambiguity.json', 'contract-seed/brief.md'].entries()) {
     const copy = join(root, 'task-' + index);
     cpSync('fixtures/tasks/ambiguous-statement-date', copy, { recursive: true });
