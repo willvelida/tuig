@@ -11,6 +11,8 @@ const files = readdirSync('test')
 // Reviewed weights: unconfined WSL seconds per file (max of two passes, rounded), ADR 0050.
 const WEIGHTS = {
   'adapter.test.mjs': 4,
+  // Step 4.7: measured 40.4 s (with pytest) and 39.0 s (without) wall on two unconfined WSL passes.
+  'ambiguous-g2-demo.test.mjs': 40,
   'anthropic.test.mjs': 3,
   'approval.test.mjs': 10,
   'b0-replay.test.mjs': 6,
