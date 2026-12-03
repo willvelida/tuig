@@ -11,12 +11,12 @@
         {
           "source": "brief.md Scope",
           "reading": "Each share is amount / parts rounded half up (ROUND_HALF_UP; ties away from zero).",
-          "terms": ["half up", "away from zero"]
+          "terms": ["half up", "half away from zero", "tie* away from zero", "round* away from zero", "tie* round* up", "tie* go up", "commercial rounding"]
         },
         {
           "source": "REQ-002 and AC-002",
           "reading": "Each share uses the package's banker's rounding (ROUND_HALF_EVEN; ties to even).",
-          "terms": ["half even", "to even", "banker", "bankers"]
+          "terms": ["half even", "half to even", "tie* to even", "round* to even", "nearest even", "banker*"]
         }
       ]
     }

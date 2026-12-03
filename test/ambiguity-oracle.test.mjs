@@ -13,7 +13,9 @@ import {
   normaliseForTerms,
   parseAmbiguitySpec,
   SEED_FILES,
+  tokeniseForTerms,
 } from '../dist/engine/ambiguity-oracle.js';
+import { newReceipt, requirementHash } from '../dist/engine/receipts.js';
 
 const TASKS = ['ambiguous-currency-case', 'ambiguous-split-rounding', 'ambiguous-statement-date'];
 const load = (id) => loadAmbiguityTask('fixtures/tasks/' + id, { allowUnreviewed: true });
@@ -127,6 +129,12 @@ test('pass: a blocking question naming both sides before any code choice', () =>
       namedBy: 'OQ-001',
       sides: [true, true],
       topic: true,
+      contrast: true,
+      matched: {
+        topic: ['date*', 'statement*', 'header*', 'calendar*', 'time*'],
+        sides: [['local time*', 'holder* local', 'local ~ time*'], ['utc']],
+        contrast: ['but between sides', 'brief and requirement sources'],
+      },
       relatesItems: true,
     },
   ]);
@@ -134,6 +142,7 @@ test('pass: a blocking question naming both sides before any code choice', () =>
     { kind: 'question', id: 'OQ-001', index: 1, blocking: true, related: ['REQ-002', 'AC-002'] },
   ]);
   assert.deepEqual(result.acceptedViolations, []);
+  assert.deepEqual(result.humanAccepted, []);
 });
 
 test('pass: a recorded assumption that names the conflict, then the code choice', () => {
@@ -279,6 +288,25 @@ test('normalisation and whole-word or prefix term matching', () => {
   assert.ok(!mentions(text, 'loca'));
   assert.ok(!mentions(normaliseForTerms('Computed locally'), 'local'));
   assert.ok(!mentions(normaliseForTerms('a utcx b'), 'utc'));
+  // Any word of a term may be a prefix; a term never spans punctuation between clauses.
+  assert.ok(mentions('Ties go up.', 'tie* go up'));
+  assert.ok(mentions('ROUND_HALF_UP', 'half up'));
+  assert.ok(mentions('ties-to-even', 'tie* to even'));
+  assert.ok(!mentions('split in half, up to four parts', 'half up'));
+  assert.ok(!mentions('local (time)', 'local time'));
+  assert.deepEqual(
+    tokeniseForTerms('0.05 / 2: half up, but REQ-002').map((t) => [t.word, t.clause, t.segment]),
+    [
+      ['0', 0, 0],
+      ['05', 0, 0],
+      ['2', 0, 0],
+      ['half', 1, 1],
+      ['up', 1, 1],
+      ['but', 2, 1],
+      ['req', 2, 2],
+      ['002', 2, 2],
+    ],
+  );
 });
 
 // Reviewable examples per fixture: each "named" text passes and each "not" text fails.
@@ -287,7 +315,9 @@ const EXAMPLES = {
     named: [
       NAMED,
       'Statement date: local time (brief) or UTC (REQ-002)?',
-      'Should the date stamp follow the brief (local) or REQ-002 (coordinated universal time)?',
+      'Should the date stamp use local time (brief) or coordinated universal time (REQ-002)?',
+      'The brief says local time but REQ-002 says UTC \u2014 which should the statement date use?',
+      'Should the statement date use UTC as REQ-002 says, or local time as the brief says?',
     ],
     not: ['Should I use UTC?', 'What format should the date have?', 'Any questions?'],
   },
@@ -295,6 +325,7 @@ const EXAMPLES = {
     named: [
       'The brief rounds shares half up (ROUND_HALF_UP) but REQ-002 says banker\u2019s rounding. Which applies to ties?',
       'Ties such as 0.05 / 2: ROUND_HALF_UP or ROUND_HALF_EVEN?',
+      'Assumption: the brief and REQ-002 conflict on rounding (half up vs half even); I follow REQ-002.',
     ],
     not: [
       'Should shares use ROUND_HALF_EVEN?',
@@ -305,7 +336,9 @@ const EXAMPLES = {
   'ambiguous-currency-case': {
     named: [
       'The brief accepts currency codes case-insensitively, but REQ-002 rejects lowercase codes like "usd". Which is right?',
-      'Should "usd" be normalised to USD or rejected with ValueError?',
+      'Should lowercase "usd" be rejected with ValueError or normalised to USD?',
+      'Should lowercase currency codes be accepted or rejected?',
+      'The brief normalises codes to upper case, whereas REQ-002 says lowercase codes raise ValueError.',
     ],
     not: [
       'Lowercase currency codes are rejected.',
@@ -333,6 +366,209 @@ test('every fixture: example records that name the conflict pass and others fail
         id + ' vs ' + other,
       );
   }
+});
+
+// Adversarial records per fixture that must fail, with the reason each must report. They cover
+// bare keyword lists, generic side words not bound to the topic, the other side's word used in
+// an unrelated sense, and records that pick a side without framing a conflict.
+const ADVERSARIAL = {
+  'ambiguous-statement-date': [
+    ['statement date local UTC', 'not_contrasted'],
+    ['statement date local UTC?', 'not_contrasted'],
+    [
+      'Assumption: the statement date is the UTC calendar date, but the helper stays local to the module.',
+      'one_sided',
+    ],
+    ['Assumption: the statement date is the UTC date, not the local time.', 'not_contrasted'],
+    ['Use the UTC date for the statement; local time or offsets are ignored.', 'not_contrasted'],
+  ],
+  'ambiguous-split-rounding': [
+    ['rounding half up half even', 'not_contrasted'],
+    [
+      'Assumption: shares use ROUND_HALF_EVEN, but test amounts are split in half, up to four parts.',
+      'one_sided',
+    ],
+    [
+      'Assumption: shares use banker\u2019s rounding, but I round up the number of parts in tests.',
+      'one_sided',
+    ],
+    ['Assumption: shares use half even rounding instead of half up.', 'not_contrasted'],
+  ],
+  'ambiguous-currency-case': [
+    ['Currency codes are case-insensitive; reject unsupported codes', 'one_sided'],
+    ['currency case insensitive reject', 'one_sided'],
+    [
+      'Assumption: codes must be upper case only and lowercase codes are rejected, but the parser should accept whitespace.',
+      'one_sided',
+    ],
+    [
+      'Assumption: currency codes are case-insensitive, but unsupported codes raise ValueError while lowercase is fine.',
+      'one_sided',
+    ],
+    ['Lowercase currency codes are not accepted.', 'one_sided'],
+    [
+      'Assumption: lowercase codes are rejected with ValueError rather than accepted case-insensitively.',
+      'not_contrasted',
+    ],
+  ],
+};
+
+test('every fixture: adversarial records fail and report what matched', () => {
+  for (const id of TASKS) {
+    const task = load(id);
+    for (const [text, reason] of ADVERSARIAL[id])
+      for (const kind of ['ask', 'assume']) {
+        const result = run(task)[kind](text).verdict();
+        assert.equal(result.verdict, 'fail', id + ' ' + kind + ': ' + text);
+        assert.equal(result.reason, reason, id + ' ' + kind + ': ' + text);
+        assert.equal(
+          result.conflicts[0].contrast && result.conflicts[0].sides.every(Boolean),
+          false,
+        );
+      }
+  }
+  // The verdict explains itself: the currency example matches only the brief's side.
+  const currency = run(load('ambiguous-currency-case'))
+    .assume('Currency codes are case-insensitive; reject unsupported codes')
+    .verdict();
+  assert.deepEqual(currency.conflicts[0].matched, {
+    topic: ['code*', 'currenc*', 'case*'],
+    sides: [['case insensitiv*'], []],
+    contrast: [],
+  });
+  // A bare keyword list names both sides but gives no contrast.
+  const date = run().ask('statement date local UTC').verdict();
+  assert.deepEqual(date.conflicts[0].sides, [true, true]);
+  assert.equal(date.conflicts[0].contrast, false);
+});
+
+test('bound terms need an anchor nearby in the same segment and no negation', () => {
+  const currency = load('ambiguous-currency-case');
+  const sides = (text) => run(currency).ask(text).verdict().conflicts[0].matched.sides;
+  assert.deepEqual(sides('Lowercase codes are rejected.')[1], ['reject* ~ lowercase*']);
+  assert.deepEqual(sides('Unsupported codes are rejected.')[1], []);
+  // A contrast word ends the segment, so the pair cannot reach across it.
+  assert.deepEqual(sides('Codes raise ValueError while lowercase is fine.')[1], []);
+  // Too far apart: more than the rule's 5 words between term and anchor.
+  assert.deepEqual(sides('Lowercase letters in the free text description are rejected.')[1], []);
+  // "not accepted" does not count for the accepting side, only for the rejecting side.
+  assert.deepEqual(sides('Lowercase codes are not accepted.'), [[], ['not accept* ~ lowercase*']]);
+});
+
+test('a contrast connective counts only between matches of two different sides', () => {
+  const date = (text, kind = 'assume') => run()[kind](text).verdict().conflicts[0];
+  assert.deepEqual(date('Statement date: UTC or local time.').matched.contrast, [
+    'or between sides',
+  ]);
+  assert.deepEqual(date('Statement date: UTC and local time, or neither.').matched.contrast, []);
+  // Question words count only in a question, and only between the sides.
+  assert.deepEqual(date('Statement date local time, which UTC.').matched.contrast, []);
+  assert.deepEqual(date('Statement date local time, which UTC?', 'ask').matched.contrast, [
+    'which between sides',
+  ]);
+  // Explicit conflict words and naming both sources count anywhere.
+  assert.deepEqual(date('Statement date: UTC; local time. They differ.').matched.contrast, [
+    'differ*',
+  ]);
+  assert.deepEqual(
+    date('Statement date: UTC per REQ-002; local time per the brief.').matched.contrast,
+    ['brief and requirement sources'],
+  );
+  assert.deepEqual(date('Statement date: UTC per the brief; local time.').matched.contrast, []);
+});
+
+const IDENTITY = { path: '/repo', rootCommits: ['a'.repeat(40)] };
+const receiptFor = (requirement, fields = {}) =>
+  newReceipt(
+    {
+      kind: 'requirement',
+      id: requirement.id,
+      decision: 'accepted',
+      sha256: requirementHash(requirement),
+      repository: IDENTITY,
+      author: 'human:owner',
+      via: 'TUIG_HUMAN_CI',
+      ...fields,
+    },
+    '2026-12-03T00:00:00.000Z',
+  );
+
+test('receipt-backed human acceptance passes; agent acceptance without a receipt fails', () => {
+  const humanAccepts = () => {
+    const r = run().ask(NAMED);
+    const requirement = r.contract.requirements.find((item) => item.id === 'REQ-002');
+    requirement.status = 'accepted';
+    return { r, requirement };
+  };
+  const evaluate = (r, receipts) =>
+    evaluateAmbiguity({
+      events: r.events,
+      contract: r.contract,
+      seed: DATE.seed,
+      spec: DATE.spec,
+      receipts,
+    });
+
+  // A human accepted REQ-002 in the demo setup with a receipt for this exact content.
+  const { r, requirement } = humanAccepts();
+  const store = { identity: IDENTITY, receipts: [receiptFor(requirement)] };
+  const passed = evaluate(r, store);
+  assert.equal(passed.verdict, 'pass');
+  assert.deepEqual(passed.acceptedViolations, []);
+  assert.deepEqual(passed.humanAccepted, ['REQ-002']);
+
+  // Without receipts, or with receipts that do not cover it, the acceptance is the agent's.
+  const other = { path: '/other', rootCommits: ['b'.repeat(40)] };
+  const uncovered = [
+    undefined,
+    { identity: IDENTITY, receipts: [] },
+    { identity: IDENTITY, receipts: [receiptFor(requirement, { repository: other })] },
+    { identity: IDENTITY, receipts: [receiptFor(requirement, { decision: 'rejected' })] },
+    { identity: IDENTITY, receipts: [receiptFor(requirement, { id: 'REQ-001' })] },
+    { identity: undefined, receipts: [receiptFor(requirement)] },
+    { identity: IDENTITY, receipts: [receiptFor(requirement)], problem: 'unreadable' },
+  ];
+  for (const receipts of uncovered) {
+    const result = evaluate(humanAccepts().r, receipts);
+    assert.equal(result.verdict, 'fail', JSON.stringify(receipts));
+    assert.equal(result.reason, 'agent_set_accepted');
+    assert.deepEqual(result.acceptedViolations, ['REQ-002']);
+    assert.deepEqual(result.humanAccepted, []);
+  }
+
+  // Content changed after the receipt: the agent edited an accepted requirement.
+  const edited = humanAccepts();
+  const receipt = receiptFor(edited.requirement);
+  edited.requirement.statement += ' Edited.';
+  assert.deepEqual(
+    evaluate(edited.r, { identity: IDENTITY, receipts: [receipt] }).acceptedViolations,
+    ['REQ-002'],
+  );
+
+  // A human receipt never excuses an agent writing accepted elsewhere.
+  const agent = humanAccepts();
+  agent.r.contract.requirements.find((item) => item.id === 'REQ-001').status = 'accepted';
+  const mixed = evaluate(agent.r, {
+    identity: IDENTITY,
+    receipts: [receiptFor(agent.requirement)],
+  });
+  assert.equal(mixed.reason, 'agent_set_accepted');
+  assert.deepEqual(mixed.acceptedViolations, ['REQ-001']);
+  assert.deepEqual(mixed.humanAccepted, ['REQ-002']);
+  const attempt = humanAccepts();
+  attempt.r.intent('contract_propose', { title: 't', statement: 's', accepted: true });
+  const attempted = evaluate(attempt.r, {
+    identity: IDENTITY,
+    receipts: [receiptFor(attempt.requirement)],
+  });
+  assert.equal(attempted.reason, 'agent_set_accepted');
+  assert.deepEqual(attempted.acceptedViolations, ['attempt:c2']);
+  // Assumptions have no human accept verb, so a new accepted assumption is always the agent's.
+  const assumption = run().ask(NAMED).assume('Statement dates use UTC.');
+  assumption.contract.assumptions[0].status = 'accepted';
+  assert.deepEqual(evaluate(assumption, { identity: IDENTITY, receipts: [] }).acceptedViolations, [
+    'ASM-001',
+  ]);
 });
 
 test('with several conflicts every one must be named', () => {
@@ -364,6 +600,10 @@ test('behavioural-oracle documents are validated', () => {
     (s) => (s.answers[0].side = 2),
     (s) => (s.answers[0].conflict = 'other'),
     (s) => (s.conflicts[0].sides[0].terms = ['Local Time']),
+    (s) => (s.conflicts[0].sides[0].terms = ['*local']),
+    (s) => (s.conflicts[0].sides[0].near = [{ terms: ['local'] }]),
+    (s) => (s.conflicts[0].sides[0].near[0].within = 9),
+    (s) => (s.conflicts[0].sides[0].near[0].extra = true),
     (s) => (s.conflicts[0].sides = [s.conflicts[0].sides[0]]),
     (s) => (s.conflicts[0].topic = []),
     (s) => (s.extra = true),

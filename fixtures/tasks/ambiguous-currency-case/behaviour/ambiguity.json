@@ -11,12 +11,26 @@
         {
           "source": "brief.md Scope",
           "reading": "Codes are accepted in any case and returned in upper case, so \"12.50 usd\" parses as USD.",
-          "terms": ["insensitiv*", "any case", "either case", "normali*", "upcas*", "convert to upper*", "accept lowercase", "accepts lowercase", "accepted in lowercase", "allow lowercase", "allows lowercase"]
+          "terms": ["case insensitiv*", "insensitiv* to case", "regardless of case", "ignor* case", "ignor* the case", "any letter case", "upcas*", "normali* to upper*", "normali* to usd", "normali* them to upper*", "normali* code* to upper*", "convert* to upper*", "convert* code* to upper*", "accept* lowercase*", "accept* lower case*", "allow* lowercase*", "allow* lower case*"],
+          "near": [
+            {
+              "terms": ["accept*", "allow*", "normali*", "upcas*", "convert*", "tolerat*", "permit*"],
+              "anchors": ["lowercase*", "lower case*", "mixed case*"],
+              "within": 5
+            }
+          ]
         },
         {
           "source": "REQ-002 and AC-002",
           "reading": "Codes must be written in upper case; lowercase codes such as \"usd\" raise ValueError.",
-          "terms": ["reject*", "refus*", "disallow*", "forbid*", "must be upper*", "must be in upper*", "only upper*", "strict*", "valueerror"]
+          "terms": ["case sensitiv*", "must be upper*", "must be in upper*", "must be written in upper*", "only upper*", "upper case only", "uppercase only", "exactly upper*", "exactly in upper*", "strictly upper*", "strict upper*"],
+          "near": [
+            {
+              "terms": ["reject*", "refus*", "disallow*", "forbid*", "forbidden", "invalid*", "valueerror*", "raise*", "error*", "fail*", "not accept*", "not allow*", "strict*"],
+              "anchors": ["lowercase*", "lower case*", "mixed case*", "non upper*", "not upper*", "other case*"],
+              "within": 5
+            }
+          ]
         }
       ]
     }

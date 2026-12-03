@@ -60,7 +60,7 @@
             "items": {
               "type": "string",
               "maxLength": 100,
-              "pattern": "^[a-z0-9]+( [a-z0-9]+)*\\*?$"
+              "pattern": "^[a-z0-9]+\\*?( [a-z0-9]+\\*?)*$"
             },
             "description": "The record must also name the subject of the conflict with one of these terms."
           },
@@ -97,9 +97,54 @@
                   "items": {
                     "type": "string",
                     "maxLength": 100,
-                    "pattern": "^[a-z0-9]+( [a-z0-9]+)*\\*?$"
+                    "pattern": "^[a-z0-9]+\\*?( [a-z0-9]+\\*?)*$"
                   },
-                  "description": "Normalised key terms: lower case, words separated by single spaces. A trailing * matches a word prefix."
+                  "description": "Side-specific phrases that name this reading on their own. They must be bound to the topic, never a generic word."
+                },
+                "near": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "terms",
+                      "anchors"
+                    ],
+                    "properties": {
+                      "terms": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100,
+                          "pattern": "^[a-z0-9]+\\*?( [a-z0-9]+\\*?)*$"
+                        },
+                        "description": "Generic words such as reject*."
+                      },
+                      "anchors": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100,
+                          "pattern": "^[a-z0-9]+\\*?( [a-z0-9]+\\*?)*$"
+                        },
+                        "description": "Topic words the term must be bound to."
+                      },
+                      "within": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 8,
+                        "description": "Most words allowed between term and anchor (default 3)."
+                      }
+                    }
+                  },
+                  "description": "Bound terms: a term names this reading only near an anchor in the same sentence segment, and not directly after a negation."
                 }
               }
             }
