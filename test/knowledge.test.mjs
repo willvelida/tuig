@@ -451,9 +451,11 @@ test(
         '\nwhile [ "$#" -gt 0 ] && [ "$1" != "--" ]; do\n  if [ "$1" = "--chdir" ]; then cd "$2" || exit 9; fi\n  shift\ndone\nshift\nexec "$@"\n',
     );
     chmodSync(wrapper, 0o755);
+    // The scaffolded README is searchable too and says "needs Node.js 24", so this query is
+    // chosen to match only the item.
     const result = await f.call(
       'search_knowledge',
-      { query: 'needs node' },
+      { query: 'needs node 24' },
       { sandbox: { kind: 'bwrap', executable: wrapper }, hiddenReadPaths: [hidden] },
     );
     assert.equal(result.status, 'ok', result.output);
@@ -463,7 +465,8 @@ test(
     );
     const argv = readFileSync(record, 'utf8').trimEnd().split('\n');
     assert.ok(argv.includes('--unshare-all'), argv.join(' '));
-    assert.deepEqual(argv.slice(argv.lastIndexOf('--') + 1), RG_ARGV('needs node'));
+    // The first -- ends the bwrap options (as the fake parses it); rg has its own -- later.
+    assert.deepEqual(argv.slice(argv.indexOf('--') + 1), RG_ARGV('needs node 24'));
     // The oracle path the run tool hides is hidden from the knowledge search too.
     const tmpfs = argv.flatMap((arg, i) => (arg === '--tmpfs' ? [argv[i + 1]] : []));
     assert.ok(tmpfs.includes(realpathSync(hidden)), tmpfs.join(' '));
@@ -480,8 +483,9 @@ test(
   },
   async (t) => {
     const f = toolRoot(t);
-    const direct = await f.call('search_knowledge', { query: 'needs node' });
-    const confined = await f.call('search_knowledge', { query: 'needs node' }, { sandbox });
+    // A query the scaffolded README ("needs Node.js 24") does not contain.
+    const direct = await f.call('search_knowledge', { query: 'needs node 24' });
+    const confined = await f.call('search_knowledge', { query: 'needs node 24' }, { sandbox });
     assert.equal(confined.status, 'ok', confined.output);
     assert.deepEqual(reply(confined).hits, reply(direct).hits);
     assert.deepEqual(
