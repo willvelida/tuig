@@ -11,27 +11,26 @@ import { runProcess } from '../dist/runner/tools/run.js';
 test('runProcess stops a process whose combined output passes a given limit', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'tuig-run-limit-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  // Writes far past the limit, then stays alive; only the limit can end it early.
+  // Writes far past the limit, then stays alive well past the timeout; a status other than
+  // timeout therefore shows the limit, not the clock, stopped it.
   const flood = (stream) =>
-    `const c='x'.repeat(65536);for(let i=0;i<64;i++)process.${stream}.write(c);setTimeout(()=>{},20000);`;
+    `const c='x'.repeat(65536);for(let i=0;i<64;i++)process.${stream}.write(c);setTimeout(()=>{},300000);`;
   for (const stream of ['stdout', 'stderr']) {
-    const started = Date.now();
     const result = await runProcess(
       root,
       [process.execPath, '-e', flood(stream)],
       '.',
-      15000,
+      60000,
       { graceMs: 300 },
       4096,
     );
     assert.equal(result.overflow, true, stream);
     assert.equal(result.status, 'nonzero_exit', stream);
-    assert.ok(Date.now() - started < 10000, stream + ' was not stopped early');
     assert.ok(Buffer.byteLength(result.stdout) <= 4096, stream);
     assert.match(result.output, /Process output exceeded 4096 bytes and was stopped\./);
   }
   // Without a limit argument the default (64 MiB) applies and small output is untouched.
-  const ok = await runProcess(root, [process.execPath, '-e', 'console.log("hi")'], '.', 15000);
+  const ok = await runProcess(root, [process.execPath, '-e', 'console.log("hi")'], '.', 60000);
   assert.equal(ok.status, 'ok');
   assert.equal('overflow' in ok, false);
   assert.equal(ok.stdout.trim(), 'hi');
