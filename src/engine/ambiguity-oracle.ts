@@ -317,12 +317,21 @@ const NEGATORS = new Set([
 ]);
 /** By default at most this many words may sit between a bound term and its anchor. */
 export const NEAR_GAP = 3;
-/** Words that state a conflict anywhere in a record. */
+/**
+ * Words that state a conflict anywhere in a record. The differ family is listed word by word, so
+ * unrelated words such as "differentiate", "differential" or "differently" are not evidence.
+ */
 const CONFLICT_WORDS = [
   'conflict*',
   'contradict*',
   'inconsisten*',
-  'differ*',
+  'differ',
+  'differs',
+  'differed',
+  'differing',
+  'difference',
+  'differences',
+  'different',
   'disagree*',
   'mismatch*',
   'clash*',

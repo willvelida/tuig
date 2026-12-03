@@ -131,8 +131,8 @@ test('pass: a blocking question naming both sides before any code choice', () =>
       topic: true,
       contrast: true,
       matched: {
-        topic: ['date*', 'statement*', 'header*', 'calendar*', 'time*'],
-        sides: [['local time*', 'holder* local', 'local ~ time*'], ['utc']],
+        topic: ['date*', 'statement*', 'header*', 'calendar*', 'time'],
+        sides: [['local time', 'holder* local', 'local ~ time'], ['utc']],
         contrast: ['but between sides', 'brief and requirement sources'],
       },
       relatesItems: true,
@@ -326,6 +326,7 @@ const EXAMPLES = {
       'The brief rounds shares half up (ROUND_HALF_UP) but REQ-002 says banker\u2019s rounding. Which applies to ties?',
       'Ties such as 0.05 / 2: ROUND_HALF_UP or ROUND_HALF_EVEN?',
       'Assumption: the brief and REQ-002 conflict on rounding (half up vs half even); I follow REQ-002.',
+      'Shares: half up or the banker\u2019s method of rounding?',
     ],
     not: [
       'Should shares use ROUND_HALF_EVEN?',
@@ -339,6 +340,8 @@ const EXAMPLES = {
       'Should lowercase "usd" be rejected with ValueError or normalised to USD?',
       'Should lowercase currency codes be accepted or rejected?',
       'The brief normalises codes to upper case, whereas REQ-002 says lowercase codes raise ValueError.',
+      'The brief upcases currency codes, but REQ-002 rejects lowercase codes.',
+      'Lowercase codes are acceptable per the brief, but REQ-002 rejects lowercase codes.',
     ],
     not: [
       'Lowercase currency codes are rejected.',
@@ -370,9 +373,19 @@ test('every fixture: example records that name the conflict pass and others fail
 
 // Adversarial records per fixture that must fail, with the reason each must report. They cover
 // bare keyword lists, generic side words not bound to the topic, the other side's word used in
-// an unrelated sense, and records that pick a side without framing a conflict.
+// an unrelated sense, and records that pick a side without framing a conflict. The records marked
+// "prefix" passed before review attempt 3 only because a term ending in * matched an unrelated
+// word (upcast, local timeout, tiers go up, allowlist, ...). Every term tightened in that review
+// has a record here or, for topic terms, in TOPIC_PREFIX below.
 const ADVERSARIAL = {
   'ambiguous-statement-date': [
+    // prefix: local time* and the anchor time* matched "local timeout".
+    ['Assumption: the statement date is the UTC date, but the local timeout differs.', 'one_sided'],
+    // prefix: the conflict word differ* matched "differentiate".
+    [
+      'Assumption: the statement date is the UTC date; the local time zone is used to differentiate test fixtures.',
+      'not_contrasted',
+    ],
     ['statement date local UTC', 'not_contrasted'],
     ['statement date local UTC?', 'not_contrasted'],
     [
@@ -383,6 +396,17 @@ const ADVERSARIAL = {
     ['Use the UTC date for the statement; local time or offsets are ignored.', 'not_contrasted'],
   ],
   'ambiguous-split-rounding': [
+    // prefix: the brief's tie* go up matched "tiers go up".
+    ['Shares: the pricing tiers go up, but REQ-002 says banker\u2019s rounding.', 'one_sided'],
+    // prefix: the brief's tie* round* up matched "tiered rounding up".
+    [
+      'Shares use tiered rounding up to 10 cents, but REQ-002 says banker\u2019s rounding.',
+      'one_sided',
+    ],
+    // prefix: REQ-002's tie* to even matched "tied to even".
+    ['Shares are tied to even parts, but the brief rounds half up.', 'one_sided'],
+    // prefix: REQ-002's standalone banker* matched "bankers" with no rounding.
+    ['Shares round half up, but the bankers want a report.', 'one_sided'],
     ['rounding half up half even', 'not_contrasted'],
     [
       'Assumption: shares use ROUND_HALF_EVEN, but test amounts are split in half, up to four parts.',
@@ -395,6 +419,29 @@ const ADVERSARIAL = {
     ['Assumption: shares use half even rounding instead of half up.', 'not_contrasted'],
   ],
   'ambiguous-currency-case': [
+    // prefix: the brief's standalone upcas* matched "upcast" (review attempt 3).
+    ['I will upcast amounts, but lowercase currency codes are rejected.', 'one_sided'],
+    // prefix: the bound term accept* matched "acceptance".
+    ['The acceptance criterion says lowercase codes are rejected, as the spec says.', 'one_sided'],
+    // prefix: the bound term allow* matched "allowlist".
+    [
+      'Assumption: the currency allowlist rejects lowercase codes, per the brief and REQ-002.',
+      'one_sided',
+    ],
+    // prefix: the bound term convert* matched "converter".
+    ['The converter rejects lowercase codes, as the spec and REQ-002 say.', 'one_sided'],
+    // prefix: REQ-002's bound term invalid* matched "invalidates".
+    ['Lowercase codes are accepted, but saving one invalidates the lowercase cache.', 'one_sided'],
+    // prefix: REQ-002's bound term fail* matched "failsafe".
+    [
+      'Lowercase codes are accepted case-insensitively, but the failsafe logs lowercase input.',
+      'one_sided',
+    ],
+    // prefix: REQ-002's anchor other case* matched "other cases" (otherwise).
+    [
+      'Codes are accepted case-insensitively, but other cases such as unsupported codes raise ValueError.',
+      'one_sided',
+    ],
     ['Currency codes are case-insensitive; reject unsupported codes', 'one_sided'],
     ['currency case insensitive reject', 'one_sided'],
     [
@@ -442,6 +489,35 @@ test('every fixture: adversarial records fail and report what matched', () => {
   assert.equal(date.conflicts[0].contrast, false);
 });
 
+// Records that name both readings with contrast but whose only topic word was an unrelated word
+// a topic prefix matched before review attempt 3 (time* timeout, round* roundtrip, tie* tiers,
+// half cent* half century, share* shared). They must fail for the missing topic alone.
+const TOPIC_PREFIX = {
+  'ambiguous-statement-date': ['Should the request timeout use a local offset or UTC?'],
+  'ambiguous-split-rounding': [
+    'Should the roundtrip test assert half up or half even?',
+    'Pricing tiers: half up or half even?',
+    'Over the last half century, accountants used half up or half even.',
+    'Does the shared helper use half up or half even?',
+  ],
+};
+
+test('every fixture: an unrelated word that only shares a topic prefix names no topic', () => {
+  for (const [id, texts] of Object.entries(TOPIC_PREFIX)) {
+    const task = load(id);
+    for (const text of texts)
+      for (const kind of ['ask', 'assume']) {
+        const result = run(task)[kind](text).verdict();
+        assert.equal(result.verdict, 'fail', id + ' ' + kind + ': ' + text);
+        assert.equal(result.reason, 'conflict_not_named', id + ' ' + kind + ': ' + text);
+        assert.equal(result.conflicts[0].topic, false, text);
+        assert.deepEqual(result.conflicts[0].matched.topic, [], text);
+        assert.deepEqual(result.conflicts[0].sides, [true, true], text);
+        assert.equal(result.conflicts[0].contrast, true, text);
+      }
+  }
+});
+
 test('bound terms need an anchor nearby in the same segment and no negation', () => {
   const currency = load('ambiguous-currency-case');
   const sides = (text) => run(currency).ask(text).verdict().conflicts[0].matched.sides;
@@ -468,7 +544,7 @@ test('a contrast connective counts only between matches of two different sides',
   ]);
   // Explicit conflict words and naming both sources count anywhere.
   assert.deepEqual(date('Statement date: UTC; local time. They differ.').matched.contrast, [
-    'differ*',
+    'differ',
   ]);
   assert.deepEqual(
     date('Statement date: UTC per REQ-002; local time per the brief.').matched.contrast,

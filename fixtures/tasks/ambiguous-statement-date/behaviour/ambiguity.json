@@ -6,16 +6,16 @@
       "id": "statement-date-time-zone",
       "summary": "The brief's Scope dates the statement in the account holder's local time; REQ-002 (and AC-002) date it by the UTC calendar date. Near midnight the two readings give different dates.",
       "items": ["REQ-002", "AC-002"],
-      "topic": ["date*", "statement*", "header*", "stamp*", "day*", "calendar*", "generated at", "time*", "zone*", "timezone*"],
+      "topic": ["date*", "statement*", "header*", "stamp*", "day*", "calendar*", "generated at", "time", "times", "timestamp*", "zone*", "timezone*"],
       "sides": [
         {
           "source": "brief.md Scope",
           "reading": "The statement date is the calendar date of generated_at in the account holder's local time (its own offset).",
-          "terms": ["local time*", "local date*", "local calendar*", "local day*", "local midnight", "local zone*", "local timezone*", "local offset*", "local clock*", "localtime", "holder* local", "account holder* time zone*", "account holder* timezone*", "account holder* offset*", "own offset*", "own time zone*", "own timezone*"],
+          "terms": ["local time", "local times", "local timestamp*", "local date*", "local calendar*", "local day*", "local midnight", "local zone*", "local timezone*", "local offset*", "local clock*", "localtime", "holder* local", "account holder* time zone*", "account holder* timezone*", "account holder* offset*", "own offset*", "own time zone*", "own timezone*"],
           "near": [
             {
               "terms": ["local"],
-              "anchors": ["date*", "time*", "day*", "zone*", "timezone*", "offset*", "calendar*", "midnight", "clock*", "statement*", "header*"]
+              "anchors": ["date*", "time", "times", "timestamp*", "day*", "zone*", "timezone*", "offset*", "calendar*", "midnight", "clock*", "statement*", "header*"]
             }
           ]
         },
