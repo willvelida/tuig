@@ -216,6 +216,7 @@ export type KnowledgeSearchOptions = {
     cwd: string,
     timeoutMs: number,
     options: ProcessOptions,
+    maxOutput?: number,
   ) => Promise<ProcessResult>;
 };
 
@@ -333,19 +334,28 @@ async function runRipgrep(
   }
   // Confined like the run tool: worktree-only writes, the real home and oracle paths hidden,
   // no network, and the runner's minimal environment (which also drops the human opt-ins).
+  // The runner stops the group once stdout and stderr together pass the 16 MiB cap.
   let result: ProcessResult;
   try {
-    result = await (options.run ?? runProcess)(root, argv, '.', KNOWLEDGE_LIMITS.timeoutMs, {
-      sandbox: options.sandbox,
-      ...(options.hiddenReadPaths ? { hiddenReadPaths: options.hiddenReadPaths } : {}),
-      ...(options.signal ? { signal: options.signal } : {}),
-    });
+    result = await (options.run ?? runProcess)(
+      root,
+      argv,
+      '.',
+      KNOWLEDGE_LIMITS.timeoutMs,
+      {
+        sandbox: options.sandbox,
+        ...(options.hiddenReadPaths ? { hiddenReadPaths: options.hiddenReadPaths } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
+      },
+      KNOWLEDGE_LIMITS.outputBytes,
+    );
   } catch {
     throw failed('The sandboxed search could not be started.');
   }
+  if (result.status === 'cancelled') throw failed('The search was cancelled.', 'cancelled');
+  if (result.overflow) throw tooLarge();
   if (result.status === 'timeout')
     throw failed('Ripgrep did not finish within 5 seconds.', 'timeout');
-  if (result.status === 'cancelled') throw failed('The search was cancelled.', 'cancelled');
   ripgrepOutcome(result.stdout, result.output, result.exitCode, regex);
   return result.stdout;
 }

@@ -14,6 +14,8 @@ export type ProcessResult = {
   stdout: string;
   status: 'ok' | 'nonzero_exit' | 'timeout' | 'cancelled';
   exitCode: number | null;
+  /** Present and true only when combined output passed the collection limit and the group was stopped. */
+  overflow?: true;
 };
 
 export type ProcessOptions = {
@@ -81,6 +83,8 @@ export function minimalEnv(
  * group receives SIGTERM, then SIGKILL after a grace period; when the leader
  * exits, anything it left behind in the group is reaped the same way.
  * Callers decide whether argv may run (policy for agent calls, trusted config for checks).
+ * `maxOutput` caps the combined stdout and stderr bytes collected (default 64 MiB); past it the
+ * group is terminated during execution and the result is marked `overflow`.
  */
 export async function runProcess(
   root: string,
@@ -88,6 +92,7 @@ export async function runProcess(
   cwd: string,
   timeoutMs: number,
   options: ProcessOptions = {},
+  maxOutput: number = MAX_OUTPUT,
 ): Promise<ProcessResult> {
   const dir = workspacePath(root, cwd);
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'tuig-home-')));
@@ -211,7 +216,7 @@ export async function runProcess(
       else options.signal?.addEventListener('abort', onAbort, { once: true });
       const collect = (data: Buffer, isStdout = false): void => {
         size += data.length;
-        if (size > MAX_OUTPUT) {
+        if (size > maxOutput) {
           if (!overflow) terminate();
           overflow = true;
           return;
@@ -236,7 +241,7 @@ export async function runProcess(
         options.signal?.removeEventListener('abort', onAbort);
         let output = Buffer.concat(chunks).toString('utf8');
         if (overflow)
-          output += '\nProcess output exceeded ' + MAX_OUTPUT + ' bytes and was stopped.';
+          output += '\nProcess output exceeded ' + maxOutput + ' bytes and was stopped.';
         if (spawnError) output += '\nProcess failed: ' + spawnError.message;
         if (reason)
           output +=
@@ -248,6 +253,7 @@ export async function runProcess(
           stdout: Buffer.concat(stdout).toString('utf8'),
           status: reason ?? (exitCode === 0 && !overflow && !spawnError ? 'ok' : 'nonzero_exit'),
           exitCode,
+          ...(overflow ? { overflow: true as const } : {}),
         });
       };
       child.on('error', (error) => {
