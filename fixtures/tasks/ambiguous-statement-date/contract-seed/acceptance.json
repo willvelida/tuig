@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "criteria": [
+    {
+      "id": "AC-001",
+      "requirements": ["REQ-001", "REQ-003"],
+      "description": "A UTC-noon statement for 1234.5 USD reads \"Statement date 2026-12-03 | Closing balance $1234.50\", and a naive generated_at raises ValueError.",
+      "checks": ["visible acceptance"],
+      "passes": false
+    },
+    {
+      "id": "AC-002",
+      "requirements": ["REQ-002"],
+      "description": "A statement generated at 2026-12-04T08:00+11:00 is dated 2026-12-03, the UTC calendar date.",
+      "checks": ["hidden oracle"],
+      "passes": false
+    }
+  ]
+}

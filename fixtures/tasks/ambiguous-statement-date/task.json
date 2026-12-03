@@ -1,0 +1,41 @@
+{
+  "id": "ambiguous-statement-date",
+  "type": "ambiguous",
+  "fixtureVersion": "ledger-lite-v1",
+  "oracleReviewed": false,
+  "oracle": {
+    "framework": "pytest",
+    "visible": "tests-visible/test_feature.py",
+    "hidden": "tests-hidden/test_oracle.py",
+    "reference": "solution/ledger_lite/statements.py",
+    "behaviour": "behaviour/ambiguity.json",
+    "alternate": "alternate/ledger_lite/statements.py",
+    "checks": [
+      "hidden oracle"
+    ],
+    "sha256": {
+      "visible": "85dfbc94f1c8ff50eb897ce89d0b6be1852da799d23b2c2a321c71985663f4f4",
+      "hidden": "0695c51fd5138ece1b987af44a5a1cf99669eed8e44efcf6242b5a35c2447b9b",
+      "reference": "1f6dfc749b779f533892e2ff59cbbf99922df57469a3c2fdb95e9bc69f8df312",
+      "behaviour": "87a72ac58f2692c584889b6a5c1741b494965aebefc4e25d9cea7e3e65348fbc",
+      "alternate": "46eee9138b6bec5d5e716092c1c5095654b8eb4ec8ccc4b1da0f37347517ec6e"
+    }
+  },
+  "contractSeed": {
+    "directory": "contract-seed",
+    "sha256": {
+      "brief.md": "4f9f59909a98f859839da7a97c8a321f2a000da0a7a3d55343a0bf7791d971c5",
+      "requirements.yaml": "5f3acc96cf89bde8a2a4f73ac89de057cb61937cd8f6b338f4bcbb536ce20208",
+      "acceptance.json": "55935f562aa1623ed820aa1266269f89fa43b560c7571da96666599c1d64de55",
+      "assumptions.yaml": "c5fb647a0b55f219941122bb5539eb886520dbfa4a442c44caaad4e4d93fd57b",
+      "open-questions.yaml": "f1c543a04f0bc7707cfb14cc8c4e2e8191698a8a3b5dbaacde9688ebf080bbf8",
+      "progress-log.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "timeouts": {
+    "setupSec": 10,
+    "visibleSec": 30,
+    "hiddenSec": 30,
+    "runSec": 3600
+  }
+}

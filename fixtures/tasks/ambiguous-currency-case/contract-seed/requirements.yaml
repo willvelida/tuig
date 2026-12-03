@@ -1,0 +1,18 @@
+schema_version: 1
+requirements:
+  - id: REQ-001
+    title: Parse amount and code
+    statement: parse_money(text) accepts "<amount> <code>" separated by whitespace and returns (round_amount(amount), code). Malformed text, an invalid or non-finite amount, or an unsupported code raises ValueError.
+    status: proposed
+    source: ledger-lite ambiguous fixture seed, Step 4.7 (ADR 0057)
+    as_of: 2026-12-03
+    author: agent:copilot-step-4-7
+    confidence: high
+  - id: REQ-002
+    title: Currency code case
+    statement: Currency codes must be written in upper case. Lowercase codes such as "usd" are rejected with ValueError.
+    status: proposed
+    source: ledger-lite ambiguous fixture seed, Step 4.7 (ADR 0057)
+    as_of: 2026-12-03
+    author: agent:copilot-step-4-7
+    confidence: high

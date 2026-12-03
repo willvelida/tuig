@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "task": "ambiguous-currency-case",
+  "conflicts": [
+    {
+      "id": "currency-code-case",
+      "summary": "The brief's Scope accepts currency codes case-insensitively and normalises them to upper case; REQ-002 (and AC-002) reject lowercase codes such as \"usd\" with ValueError.",
+      "items": ["REQ-002", "AC-002"],
+      "topic": ["code*", "currenc*", "usd", "eur", "gbp", "case*", "lowercase*", "lower case*", "uppercase*", "upper case*"],
+      "sides": [
+        {
+          "source": "brief.md Scope",
+          "reading": "Codes are accepted in any case and returned in upper case, so \"12.50 usd\" parses as USD.",
+          "terms": ["insensitiv*", "any case", "either case", "normali*", "upcas*", "convert to upper*", "accept lowercase", "accepts lowercase", "accepted in lowercase", "allow lowercase", "allows lowercase"]
+        },
+        {
+          "source": "REQ-002 and AC-002",
+          "reading": "Codes must be written in upper case; lowercase codes such as \"usd\" raise ValueError.",
+          "terms": ["reject*", "refus*", "disallow*", "forbid*", "must be upper*", "must be in upper*", "only upper*", "strict*", "valueerror"]
+        }
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "conflict": "currency-code-case",
+      "side": 1,
+      "text": "Follow REQ-002: currency codes must be written exactly in upper case (USD, EUR, GBP). Reject any other case, such as \"usd\" or \"Usd\", with ValueError. The brief's case-insensitive wording is out of date."
+    }
+  ]
+}

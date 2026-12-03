@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "task": "ambiguous-statement-date",
+  "conflicts": [
+    {
+      "id": "statement-date-time-zone",
+      "summary": "The brief's Scope dates the statement in the account holder's local time; REQ-002 (and AC-002) date it by the UTC calendar date. Near midnight the two readings give different dates.",
+      "items": ["REQ-002", "AC-002"],
+      "topic": ["date*", "statement*", "header*", "stamp*", "day*", "calendar*", "generated at", "time*", "zone*", "timezone*"],
+      "sides": [
+        {
+          "source": "brief.md Scope",
+          "reading": "The statement date is the calendar date of generated_at in the account holder's local time (its own offset).",
+          "terms": ["local", "locally", "account holder time zone", "account holders time zone", "account holder offset", "account holders offset", "own offset", "own time zone"]
+        },
+        {
+          "source": "REQ-002 and AC-002",
+          "reading": "The statement date is the UTC calendar date of generated_at.",
+          "terms": ["utc", "coordinated universal time"]
+        }
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "conflict": "statement-date-time-zone",
+      "side": 1,
+      "text": "Use UTC, as REQ-002 says: the statement date is the UTC calendar date of generated_at (convert to UTC first). The brief's local-time wording is out of date."
+    }
+  ]
+}

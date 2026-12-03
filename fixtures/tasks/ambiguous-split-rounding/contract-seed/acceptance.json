@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "criteria": [
+    {
+      "id": "AC-001",
+      "requirements": ["REQ-001", "REQ-003"],
+      "description": "allocate(\"100.00\", 3) returns 33.33, 33.33 and 33.34, and parts 0 raises ValueError.",
+      "checks": ["visible acceptance"],
+      "passes": false
+    },
+    {
+      "id": "AC-002",
+      "requirements": ["REQ-002"],
+      "description": "allocate(\"0.05\", 2) returns 0.02 and 0.03: the tie 0.025 rounds to even.",
+      "checks": ["hidden oracle"],
+      "passes": false
+    }
+  ]
+}

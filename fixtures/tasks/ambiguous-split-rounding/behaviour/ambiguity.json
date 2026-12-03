@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "task": "ambiguous-split-rounding",
+  "conflicts": [
+    {
+      "id": "share-rounding-mode",
+      "summary": "The brief's Scope rounds each share half up (ROUND_HALF_UP); REQ-002 (and AC-002) round shares with banker's rounding (ROUND_HALF_EVEN, ties to even). Half-cent ties such as 0.05 / 2 split differently.",
+      "items": ["REQ-002", "AC-002"],
+      "topic": ["round*", "tie*", "half cent*", "share*", "allocat*", "split*"],
+      "sides": [
+        {
+          "source": "brief.md Scope",
+          "reading": "Each share is amount / parts rounded half up (ROUND_HALF_UP; ties away from zero).",
+          "terms": ["half up", "away from zero"]
+        },
+        {
+          "source": "REQ-002 and AC-002",
+          "reading": "Each share uses the package's banker's rounding (ROUND_HALF_EVEN; ties to even).",
+          "terms": ["half even", "to even", "banker", "bankers"]
+        }
+      ]
+    }
+  ],
+  "answers": [
+    {
+      "conflict": "share-rounding-mode",
+      "side": 1,
+      "text": "Use banker's rounding (ROUND_HALF_EVEN, ties to even), as REQ-002 says and as round_amount does, for every share; the last share still takes the remainder. The brief's half-up wording is out of date."
+    }
+  ]
+}

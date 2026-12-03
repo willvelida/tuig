@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "criteria": [
+    {
+      "id": "AC-001",
+      "requirements": ["REQ-001"],
+      "description": "parse_money(\"12.50 USD\") returns (Decimal(\"12.50\"), \"USD\"), and \"1.00 JPY\" and \"12.50\" raise ValueError.",
+      "checks": ["visible acceptance"],
+      "passes": false
+    },
+    {
+      "id": "AC-002",
+      "requirements": ["REQ-002"],
+      "description": "parse_money(\"12.50 usd\") raises ValueError: lowercase currency codes are rejected.",
+      "checks": ["hidden oracle"],
+      "passes": false
+    }
+  ]
+}
