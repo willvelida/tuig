@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, join } from 'node:path';
 import { stringify } from 'yaml';
 import { appendEvent, type RecordStore } from '../../engine/record.js';
@@ -532,6 +540,24 @@ export type KnowledgeProposeOptions = {
   receiptFile?: string;
   lock?: ReceiptLockOptions;
   now?: () => Date;
+  /** File operations used to create the item; tests inject failures. Never agent-supplied. */
+  fs?: Partial<KnowledgeFs>;
+};
+
+/** The file operations proposeKnowledge uses to create an item. */
+export type KnowledgeFs = {
+  openSync: (path: string, flags: 'wx') => number;
+  writeFileSync: (fd: number, data: string) => void;
+  closeSync: (fd: number) => void;
+  rmSync: (path: string, options: { force: true }) => void;
+  existsSync: (path: string) => boolean;
+};
+const KNOWLEDGE_FS: KnowledgeFs = {
+  openSync: (path, flags) => openSync(path, flags),
+  writeFileSync: (fd, data) => writeFileSync(fd, data),
+  closeSync: (fd) => closeSync(fd),
+  rmSync: (path, options) => rmSync(path, options),
+  existsSync: (path) => existsSync(path),
 };
 export type KnowledgeProposeResult = {
   status: 'ok' | 'policy_denied';
@@ -631,9 +657,11 @@ export function proposeKnowledge(
       'Fix the input and call knowledge_propose again.',
     );
   const file = join(dir, id + '.md');
+  const fs = { ...KNOWLEDGE_FS, ...options.fs };
+  let fd: number;
   try {
     // wx: never replace a file, including one that differs only in case on such file systems.
-    writeFileSync(file, content, { flag: 'wx' });
+    fd = fs.openSync(file, 'wx');
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'EEXIST'
       ? failure(
@@ -643,8 +671,42 @@ export function proposeKnowledge(
         )
       : failure(
           'knowledge_write_failed',
-          'The item could not be written; nothing was changed.',
+          'The item could not be created; nothing was changed.',
           'Continue without knowledge_propose and tell the human.',
+        );
+  }
+  // The file now exists, so a failed write must remove it before claiming nothing changed.
+  let writeError: unknown;
+  try {
+    fs.writeFileSync(fd, content);
+  } catch (error) {
+    writeError = error;
+  }
+  try {
+    fs.closeSync(fd);
+  } catch (error) {
+    writeError ??= error;
+  }
+  if (writeError !== undefined) {
+    let removed = false;
+    try {
+      fs.rmSync(file, { force: true });
+      removed = !fs.existsSync(file);
+    } catch {
+      removed = false;
+    }
+    return removed
+      ? failure(
+          'knowledge_write_failed',
+          'The item could not be written; the partial file was removed, so nothing was changed.',
+          'Continue without knowledge_propose and tell the human.',
+        )
+      : failure(
+          'knowledge_write_incomplete',
+          'The item could not be written and the partial file ' +
+            path +
+            ' could not be removed; it is not a valid proposal.',
+          'Stop using knowledge_propose and tell the human to delete ' + path + ' by hand.',
         );
   }
   const sha256 = knowledgeHash(content);
