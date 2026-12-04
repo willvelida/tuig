@@ -27,6 +27,11 @@ export function assemble(state: {
   /** Bounded contract excerpt; absent when the run has no contract. */
   contract?: string | undefined;
   /**
+   * Context off (ADR 0060): the run has a contract but its excerpt is withheld. The G2 line
+   * stays, so the task message differs from context on only by the excerpt.
+   */
+  contractHidden?: boolean | undefined;
+  /**
    * Skill metadata (names and descriptions only), present only when the skills lock lists a skill
    * (ADR 0055). It is part of the stable prefix; skill bodies never are.
    */
@@ -71,7 +76,9 @@ export function assemble(state: {
         untrusted('task:instruction', state.instruction) +
         (state.contract === undefined
           ? ''
-          : '\n' + G2_LINE + '\n' + untrusted('contract:excerpt', state.contract)),
+          : '\n' +
+            G2_LINE +
+            (state.contractHidden ? '' : '\n' + untrusted('contract:excerpt', state.contract))),
     },
     ...conversation,
   ];

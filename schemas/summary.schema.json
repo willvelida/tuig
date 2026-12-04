@@ -8,6 +8,10 @@
     "claims"
   ],
   "properties": {
+    "context": {
+      "description": "Present when .tuig/config.json sets context (ADR 0060): off withheld the contract excerpt, the skill metadata and activate_skill, and the knowledge tools from the model.",
+      "enum": ["on", "off"]
+    },
     "awaitingHuman": {
       "description": "Present when the run ended AWAITING_HUMAN at gate G2 (ADR 0052): the questions a human must answer before tuig run --resume continues it.",
       "type": "object",

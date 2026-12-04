@@ -35,7 +35,7 @@ export type ControllerOptions = {
   handleSIGINT?: boolean;
   now?: () => number;
   assemble?: (conversation: Message[]) => Message[];
-  context?: { agents: string; instruction: string; contract?: string };
+  context?: { agents: string; instruction: string; contract?: string; contractHidden?: boolean };
   execute?: (
     call: Parameters<typeof executeTool>[0],
     context: ToolContext,

@@ -75,6 +75,8 @@ Native Anthropic mode: set models.adapter to anthropic and models.baseURL to the
 
 Prompt caching (ADR 0059): models.promptCaching is true or false and defaults to false. When true, the native Anthropic adapter adds at most four cache_control breakpoints (5-minute ephemeral): the last tool definition, the system prompt, the first user block (the task and any contract excerpt) and the last block of the latest user message. Nothing else in the request changes and assistant blocks, including signed thinking, are never marked. Caching requires the cacheWrite5m price. Cache reads are billed at the cached price and writes at cacheWrite5m or cacheWrite1h; run totals and summaries record cached, cacheWrite5m and cacheWrite1h tokens. The compatible and replay adapters ignore the setting.
 
+Context files (ADR 0060): context is on or off and defaults to on; a configuration without the field behaves exactly as before. off withholds three things from the model: the contract excerpt (the task message keeps its G2 line when the run has a contract), the skill metadata block with the activate_skill tool, and the knowledge tools search_knowledge and knowledge_propose. The task instruction, AGENTS.md, the contract tools and every gate (contract check, G2, receipts, hidden oracle) stay. An explicit setting is recorded as context in run_start and summary.json, and a resumed run keeps the setting its stopped run recorded. With context off a resumed run does not see the human's answer, because the excerpt is the only place answers appear.
+
 ## Trusted setup before run baselines
 
 Optional `selfHost: {pinnedVersion, pinnedSha256}` requires an external pinned

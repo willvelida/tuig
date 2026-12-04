@@ -91,6 +91,8 @@ type Config = {
   protectedPaths?: string[];
   selfHost?: SelfHost;
   secretGate?: 'required' | 'off';
+  /** Context files (ADR 0060): off withholds the contract excerpt, skills and knowledge tools. */
+  context?: 'on' | 'off';
 };
 export function rootAt(cwd: string): string {
   return realpathSync(git(['rev-parse', '--show-toplevel'], cwd));
@@ -328,12 +330,18 @@ export async function runCommand(options: {
     const agents = existsSync(join(root, 'AGENTS.md'))
       ? readFileSync(join(root, 'AGENTS.md'), 'utf8')
       : '';
+    // The context switch (ADR 0060) is recorded only when configured; a resumed run keeps the
+    // setting its stopped run recorded, so one task attempt never mixes conditions.
+    const recordedContext = previousStart?.context;
+    const contextSetting: 'on' | 'off' | undefined =
+      recordedContext === 'on' || recordedContext === 'off' ? recordedContext : config.context;
+    const contextOff = contextSetting === 'off';
     const excerpt = contractExcerpt(workspace.path);
     // Like AGENTS.md, skills come from the main repository and are decided once (ADR 0055).
-    const skills = runSkills(root);
+    const skills = contextOff ? undefined : runSkills(root);
     // The knowledge tools search and write the run worktree, so its docs/knowledge/ decides
     // whether they are offered; decided once at (re)start (ADR 0056).
-    const knowledge = knowledgePresent(workspace.path);
+    const knowledge = !contextOff && knowledgePresent(workspace.path);
     let taskVerdict: TaskVerdict = { verdict: 'not_evaluated', source: 'hidden_oracle' };
     let protectionError: ReturnType<typeof cliError> | undefined;
     // Stays undefined when the gate is not applicable, so nothing is recorded (ADR 0049).
@@ -357,6 +365,7 @@ export async function runCommand(options: {
         workspaceIdentity: identity,
         ...(pin ? { selfHost: pin, protectedPaths: selfPatterns } : {}),
         task: { taskId, instruction },
+        ...(contextSetting ? { context: contextSetting } : {}),
         ...(skills ? { skills: skills.map((skill) => skill.name) } : {}),
         ...(knowledge ? { knowledge: true } : {}),
         ...(point
@@ -409,6 +418,7 @@ export async function runCommand(options: {
         instruction,
         // Built from the worktree at (re)start, so a resumed run sees the human's answers.
         ...(excerpt === undefined ? {} : { contract: excerpt }),
+        ...(excerpt !== undefined && contextOff ? { contractHidden: true } : {}),
       },
       limits: config.budgets ?? {},
       allowedCommands:
@@ -573,6 +583,7 @@ export async function runCommand(options: {
       taskVerdict,
       setup,
       secretGate: secretResult,
+      ...(contextSetting ? { context: contextSetting } : {}),
       ...(contractResult ? { contractCheck: contractResult } : {}),
       ...(awaitingHuman ? { awaitingHuman } : {}),
       ...(selfHost ? { selfHost } : {}),
