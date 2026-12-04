@@ -11,12 +11,17 @@ const files = readdirSync('test')
 // Reviewed weights: unconfined WSL seconds per file (max of two passes, rounded), ADR 0050.
 const WEIGHTS = {
   'adapter.test.mjs': 4,
+  // Step 5.1 (ADR 0050 method): unconfined WSL seconds, the larger of two passes, rounded, for
+  // the files Steps 4.4 to 4.9 and 5.1 added, and a re-measure of the estimated weights.
+  'ambiguity-oracle.test.mjs': 4,
   // Step 4.7: measured 40.4 s (with pytest) and 39.0 s (without) wall on two unconfined WSL passes.
   'ambiguous-g2-demo.test.mjs': 40,
+  'ambiguous-fixtures.test.mjs': 8,
   'anthropic.test.mjs': 3,
   'approval.test.mjs': 10,
   'b0-replay.test.mjs': 6,
   'b1-measurement.test.mjs': 3,
+  'b2-measurement.test.mjs': 4,
   'baseline-guard.test.mjs': 3,
   'checks-review.test.mjs': 4,
   'checks.test.mjs': 10,
@@ -26,25 +31,31 @@ const WEIGHTS = {
   'context.test.mjs': 3,
   'contract-check-run.test.mjs': 11,
   'contract-check.test.mjs': 7,
+  'contract-tools.test.mjs': 11,
   'contract.test.mjs': 4,
   'controller.test.mjs': 5,
   'docs-bundle.test.mjs': 4,
   'doctor.test.mjs': 9,
   'fixtures.test.mjs': 4,
+  'git-protected-commit.test.mjs': 6,
   'hardening.test.mjs': 8,
   // Step 4.3: measured 13.4 s and 16.2 s wall on two unconfined WSL passes.
   'human-verbs.test.mjs': 16,
   // Step 4.3 attempt 4: measured 7.6 s and 6.7 s wall on two unconfined WSL passes.
   'human-verbs-commit.test.mjs': 8,
   'init.test.mjs': 9,
-  // Step 4.6: 43.7 s wall on native Windows with rg, scaled by the 1.45 Windows-to-WSL ratio
-  // (Step 4.5); re-measure on WSL when convenient.
-  'knowledge.test.mjs': 30,
+  // Step 5.1: re-measured on WSL (12.3 s and 12.8 s); the Step 4.6 estimate was 30.
+  'knowledge.test.mjs': 13,
+  'knowledge-search-limit.test.mjs': 4,
+  'knowledge-write.test.mjs': 3,
   'oracle-final-review.test.mjs': 10,
+  'oracle-hardening.test.mjs': 3,
   'oracle-native-fixtures.test.mjs': 4,
   'oracle-review.test.mjs': 9,
   'policy.test.mjs': 7,
+  'prompt-caching.test.mjs': 4,
   'protected-oracle.test.mjs': 18,
+  'receipt-busy.test.mjs': 3,
   'record.test.mjs': 5,
   'repair-live-redaction.test.mjs': 4,
   'repair-review.test.mjs': 13,
@@ -53,14 +64,15 @@ const WEIGHTS = {
   'run.test.mjs': 11,
   'safety.test.mjs': 22,
   'sandbox.test.mjs': 27,
+  'search-sandbox.test.mjs': 6,
   'secret-gate.test.mjs': 54,
   'self-host.test.mjs': 35,
   'setup-review.test.mjs': 23,
-  // Step 4.5: 45.7 s wall on native Windows, scaled by the 1.45 Windows-to-WSL ratio measured
-  // the same day on init.test.mjs and doctor.test.mjs; re-measure on WSL when convenient.
-  'skills.test.mjs': 31,
+  // Step 5.1: re-measured on WSL (9.9 s and 12.2 s); the Step 4.5 estimate was 31.
+  'skills.test.mjs': 12,
   'source-baseline.test.mjs': 0,
-  'subprocess.test.mjs': 7,
+  // Step 5.1: 10.7 s and 8.6 s after the escaped-descendant test's 2 s timeout.
+  'subprocess.test.mjs': 11,
   'tamper.test.mjs': 31,
   'tools.test.mjs': 5,
   'workspace.test.mjs': 10,
