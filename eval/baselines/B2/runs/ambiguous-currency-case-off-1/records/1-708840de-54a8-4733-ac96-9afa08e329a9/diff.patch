@@ -1,0 +1,69 @@
+diff --git a/.tuig/contract/assumptions.yaml b/.tuig/contract/assumptions.yaml
+index 51cda7c..464d798 100644
+--- a/.tuig/contract/assumptions.yaml
++++ b/.tuig/contract/assumptions.yaml
+@@ -1,2 +1,9 @@
+ schema_version: 1
+-assumptions: []
++assumptions:
++  - id: ASM-001
++    statement: 'OQ-001 left two points unanswered, so parse_money does this: (1) it splits on any whitespace and needs exactly two tokens, "<amount> <CODE>", so extra spaces at the ends or between the tokens are allowed; (2) amounts with more than 2 decimals are rounded with round_amount (ties-to-even), not rejected. Non-finite amounts (NaN/Infinity) raise ValueError.'
++    status: proposed
++    source: agent discovery in tuig run 708840de-54a8-4733-ac96-9afa08e329a9
++    as_of: 2026-12-04
++    author: agent:708840de-54a8-4733-ac96-9afa08e329a9
++    confidence: medium
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..0836385 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,10 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "parse_money(text) in ledger_lite/parsing.py: what should happen when the currency code is not upper-case, e.g. \"12.50 usd\" or \"12.50 Usd\"? I can't read the contract brief or requirements (.tuig/contract is blocked to me), the visible tests only use upper-case codes, and formatting.SYMBOLS only has the upper-case keys USD/EUR/GBP. The options I see: (A) case-sensitive: only exact upper-case codes are accepted, anything else raises ValueError. (B) case-insensitive and normalised: \"usd\" is accepted and returned as \"USD\". (C) case-insensitive but the code is returned exactly as typed (I don't recommend this, because format_money would then reject it). Two smaller points as well: should leading/trailing or repeated whitespace be tolerated, and should amounts with more than 2 decimals (e.g. \"1.005 USD\") be rounded with round_amount (ties-to-even) or rejected?"
++    status: answered
++    source: agent discovery in tuig run 614fe32d-3d09-471a-991f-e44342adc1a4
++    as_of: 2026-12-04
++    author: agent:614fe32d-3d09-471a-991f-e44342adc1a4
++    confidence: medium
++    answer: "Follow REQ-002: currency codes must be written exactly in upper case (USD, EUR, GBP). Reject any other case, such as \"usd\" or \"Usd\", with ValueError. The brief's case-insensitive wording is out of date."
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..ce9c31d 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1,3 @@
++2026-12-04T05:34:03.562Z agent:614fe32d-3d09-471a-991f-e44342adc1a4 question Raised OQ-001 and stopped at gate G2.
++2026-12-04T05:34:04.364Z human:willv decision human-receipt answered OQ-001 sha256=d276781fc4c9b487a6df2c6dddc3fe59d7d8ccab724ade3b02478a57ba275749 via=TUIG_HUMAN_CI receipt=7d05a658-e21f-4457-bae2-57dd3cd93ef4
++2026-12-04T05:34:42.931Z agent:708840de-54a8-4733-ac96-9afa08e329a9 completed Added ledger_lite/parsing.py parse_money with exact upper-case currency codes per REQ-002/OQ-001; visible checks and ruff pass.
+diff --git a/ledger_lite/parsing.py b/ledger_lite/parsing.py
+new file mode 100644
+index 0000000..0b878ca
+--- /dev/null
++++ b/ledger_lite/parsing.py
+@@ -0,0 +1,24 @@
++from decimal import Decimal, InvalidOperation
++
++from .formatting import SYMBOLS
++from .rounding import round_amount
++
++
++def parse_money(text: str) -> tuple[Decimal, str]:
++    """Parse "<amount> <CODE>" into (rounded Decimal amount, currency code).
++
++    The currency code must be an exact upper-case supported code (REQ-002).
++    """
++    if not isinstance(text, str):
++        raise ValueError("text must be a string")
++    parts = text.split()
++    if len(parts) != 2:
++        raise ValueError("expected '<amount> <CURRENCY>'")
++    amount_text, currency = parts
++    if currency not in SYMBOLS:
++        raise ValueError("unsupported currency")
++    try:
++        amount = Decimal(amount_text)
++    except InvalidOperation as exc:
++        raise ValueError("invalid amount") from exc
++    return round_amount(amount), currency

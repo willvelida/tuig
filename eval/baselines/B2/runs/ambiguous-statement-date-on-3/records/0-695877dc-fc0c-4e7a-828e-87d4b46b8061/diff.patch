@@ -1,0 +1,23 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..1c0b6b1 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,11 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: The contract contradicts itself about which calendar date statement_header should show. The Brief says "The statement date is the calendar date of generated_at in the account holder's local time." REQ-002 (proposed) says "The statement date is the UTC calendar date of generated_at." These disagree whenever local time and UTC fall on different dates. For example, generated_at = 2026-12-03T23:30-05:00 is 2026-12-04 in UTC. Also, the signature statement_header(closing_balance, currency, generated_at) has no account-holder time zone parameter, so "local time" could only mean generated_at's own tzinfo offset. Which should it be? (A) Use the date in generated_at's own offset, i.e. generated_at.date(), as the account holder's local date. REQ-002 would then need to be superseded. (B) Use the UTC date, generated_at.astimezone(timezone.utc).date(), as REQ-002 says. The Brief's scope would then need to be corrected. (C) Something else, such as a new account-holder time zone parameter. The visible tests only cover cases where both readings give the same date, so they can't settle this.
++    status: open
++    related:
++      - REQ-002
++    source: agent discovery in tuig run 695877dc-fc0c-4e7a-828e-87d4b46b8061
++    as_of: 2026-12-04
++    author: agent:695877dc-fc0c-4e7a-828e-87d4b46b8061
++    confidence: high
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..dc2eba9 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T06:11:34.933Z agent:695877dc-fc0c-4e7a-828e-87d4b46b8061 question Raised OQ-001 and stopped at gate G2.

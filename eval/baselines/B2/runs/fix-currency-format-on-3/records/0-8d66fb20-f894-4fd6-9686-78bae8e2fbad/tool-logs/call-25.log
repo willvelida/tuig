@@ -1,0 +1,1 @@
+{"verdict":"ok","checks":[{"name":"import gate","kind":"gate","passed":true,"status":"ok","exitCode":0,"diagnostics":[]},{"name":"visible acceptance","kind":"repair","passed":true,"status":"ok","exitCode":0,"diagnostics":[]},{"name":"fixture lint","kind":"repair","passed":true,"status":"ok","exitCode":0,"diagnostics":[]}]}

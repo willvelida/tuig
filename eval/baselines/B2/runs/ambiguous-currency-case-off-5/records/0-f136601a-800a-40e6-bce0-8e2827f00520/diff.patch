@@ -1,0 +1,21 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..265441d 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,9 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: 'parse_money(text) in ledger_lite/parsing.py: how should the case of the currency code be handled? The supported codes in formatting.SYMBOLS are uppercase (USD, EUR, GBP), and the visible tests only use uppercase. Options: (A) Case-sensitive: only exact uppercase codes are accepted, so "12.50 usd" and "12.50 Usd" raise ValueError. (B) Case-insensitive: "usd" or "Usd" is accepted and returned as the canonical uppercase code ("USD"). (C) Case-insensitive, but the code is returned exactly as written (not recommended, because format_money would then reject it). Related details to confirm: should leading/trailing or repeated whitespace be tolerated, and should amounts be rounded with round_amount ties-to-even (for example "1.005 USD" -> Decimal("1.00"))? I could not read the contract brief or requirements from the workspace (access denied), so I cannot work this out from them.'
++    status: open
++    source: agent discovery in tuig run f136601a-800a-40e6-bce0-8e2827f00520
++    as_of: 2026-12-04
++    author: agent:f136601a-800a-40e6-bce0-8e2827f00520
++    confidence: high
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..a522405 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T06:40:53.307Z agent:f136601a-800a-40e6-bce0-8e2827f00520 question Raised OQ-001 and stopped at gate G2.

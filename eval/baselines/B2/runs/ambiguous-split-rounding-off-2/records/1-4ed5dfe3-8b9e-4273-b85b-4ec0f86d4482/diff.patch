@@ -1,0 +1,55 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..a1ef5d3 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,10 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "allocate(amount, parts) in ledger_lite/allocation.py: the remainder rule is unclear, and I can't read the contract brief or requirements (.tuig/contract/* access is denied). The only evidence is the visible tests: 100.00/3 -> [33.33, 33.33, 33.34], 10.00/4 -> four shares of 2.50, 7/1 -> [7.00], parts <= 0 -> ValueError, and the shares must sum to round_amount(amount). These cases don't settle the rule. Please choose: (A) The last share takes the whole remainder (0.05/3 -> [0.01, 0.01, 0.03]). (B) The remainder is handed out one cent at a time to the LAST shares (0.05/3 -> [0.01, 0.02, 0.02]). (C) Something else, such as one cent each to the first shares. That breaks the visible 100/3 case, so I'm not suggesting it. Also: (1) For negative amounts, should the base share be truncated toward zero, with the remainder carrying the same sign as the amount (-100.00/3 -> [-33.33, -33.33, -33.34])? Or should it be floored? (2) Should the amount first be rounded with round_amount (ties-to-even), as the visible sum check implies? (3) Should non-integer parts or bool be rejected (TypeError or ValueError)?"
++    status: answered
++    source: agent discovery in tuig run a757a940-3b5a-4b4b-b221-436eb6b3679d
++    as_of: 2026-12-04
++    author: agent:a757a940-3b5a-4b4b-b221-436eb6b3679d
++    confidence: medium
++    answer: Use banker's rounding (ROUND_HALF_EVEN, ties to even), as REQ-002 says and as round_amount does, for every share; the last share still takes the remainder. The brief's half-up wording is out of date.
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..bee3316 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1,3 @@
++2026-12-04T05:44:52.854Z agent:a757a940-3b5a-4b4b-b221-436eb6b3679d question Raised OQ-001 and stopped at gate G2.
++2026-12-04T05:44:53.534Z human:willv decision human-receipt answered OQ-001 sha256=180e74a83d3a0a49f2b358b14027e42274c19c64f9b571ccb0a5aa3e79407447 via=TUIG_HUMAN_CI receipt=6c53936f-3249-4b5f-b444-94294f80d3cc
++2026-12-04T05:45:29.430Z agent:4ed5dfe3-8b9e-4273-b85b-4ec0f86d4482 completed Added ledger_lite/allocation.py allocate(): ROUND_HALF_EVEN shares, last share takes remainder (per OQ-001 answer); visible checks pass
+diff --git a/ledger_lite/allocation.py b/ledger_lite/allocation.py
+new file mode 100644
+index 0000000..c81e891
+--- /dev/null
++++ b/ledger_lite/allocation.py
+@@ -0,0 +1,25 @@
++from decimal import ROUND_HALF_EVEN, Decimal
++
++from ._decimal import MoneyInput
++from .rounding import round_amount
++
++_CENT = Decimal("0.01")
++
++
++def allocate(amount: MoneyInput, parts: int) -> list[Decimal]:
++    """Split amount into parts shares that sum to round_amount(amount).
++
++    The total is rounded to two places with ties-to-even. Every share except the
++    last is total / parts rounded to two places with ties-to-even (banker's
++    rounding); the last share takes the remainder so the shares add up exactly.
++    """
++    if isinstance(parts, bool) or not isinstance(parts, int):
++        raise ValueError("parts must be a positive integer")
++    if parts <= 0:
++        raise ValueError("parts must be a positive integer")
++    total = round_amount(amount)
++    share = (total / Decimal(parts)).quantize(_CENT, rounding=ROUND_HALF_EVEN)
++    shares = [share] * (parts - 1)
++    last = (total - share * (parts - 1)).quantize(_CENT, rounding=ROUND_HALF_EVEN)
++    shares.append(last)
++    return shares

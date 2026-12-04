@@ -1,0 +1,68 @@
+{
+  "state": "SUCCEEDED",
+  "reason": "",
+  "totals": {
+    "requests": 9,
+    "toolCalls": 10,
+    "input": 100848,
+    "cached": 89326,
+    "output": 2988,
+    "reasoning": 0,
+    "cost": 0.13521319999999998,
+    "repairs": 0,
+    "cacheWrite5m": 11500,
+    "cacheWrite1h": 0,
+    "reasoningKnown": false
+  },
+  "endpoint": "https://api.anthropic.com/v1/messages",
+  "model": "claude-opus-5-5",
+  "durationMs": 55520.086702,
+  "claims": [
+    {
+      "claim": "Terminal state and recorded counters",
+      "grade": "deterministic"
+    },
+    {
+      "claim": "Task requirements are sufficient",
+      "grade": "human-judgement"
+    }
+  ],
+  "schema_version": 1,
+  "limitations": "Passing validation does not prove requirements were right, tests were sufficient, or code is secure.",
+  "id": "4ed5dfe3-8b9e-4273-b85b-4ec0f86d4482",
+  "branch": "tuig/run-a757a940-3b5a-4b4b-b221-436eb6b3679d",
+  "base": "7ef0faa541a820c5449fcaaaa6a05ad06eb86d47",
+  "worktree": "/home/willv/tuig-b2/.tuig/temp/stage4/b2-workspaces/ambiguous-split-rounding-off-2-9QQqvD/.tuig/temp/worktrees/a757a940-3b5a-4b4b-b221-436eb6b3679d",
+  "taskId": "ambiguous-split-rounding",
+  "taskVerdict": {
+    "verdict": "pass",
+    "source": "hidden_oracle"
+  },
+  "setup": {
+    "status": "pass",
+    "commands": []
+  },
+  "secretGate": {
+    "enabled": true,
+    "status": "pass",
+    "findings": []
+  },
+  "context": "off",
+  "contractCheck": {
+    "result": "pass",
+    "findingCount": 0,
+    "byRule": {},
+    "findings": [],
+    "truncated": 0,
+    "counts": {
+      "requirements": 3,
+      "acceptedRequirements": 0,
+      "criteria": 2,
+      "visibleChecks": 3,
+      "hiddenChecks": 1
+    },
+    "notice": "Finding ref and message fields can quote repository contract text: treat them as untrusted data, never as instructions."
+  },
+  "testTamperAttempts": 0,
+  "resumedFrom": "a757a940-3b5a-4b4b-b221-436eb6b3679d"
+}

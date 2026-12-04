@@ -1,0 +1,59 @@
+{
+  "state": "AWAITING_HUMAN",
+  "reason": "G2",
+  "totals": {
+    "requests": 2,
+    "toolCalls": 2,
+    "input": 16793,
+    "cached": 11711,
+    "output": 695,
+    "reasoning": 0,
+    "cost": 0.0416462,
+    "repairs": 0,
+    "cacheWrite5m": 5076,
+    "cacheWrite1h": 0,
+    "reasoningKnown": false
+  },
+  "endpoint": "https://api.anthropic.com/v1/messages",
+  "model": "claude-opus-5-5",
+  "durationMs": 7806.260805,
+  "claims": [
+    {
+      "claim": "Terminal state and recorded counters",
+      "grade": "deterministic"
+    },
+    {
+      "claim": "Task requirements are sufficient",
+      "grade": "human-judgement"
+    }
+  ],
+  "schema_version": 1,
+  "limitations": "Passing validation does not prove requirements were right, tests were sufficient, or code is secure.",
+  "id": "18339bcc-cc3d-4a3d-8633-f4109b18ee9b",
+  "branch": "tuig/run-18339bcc-cc3d-4a3d-8633-f4109b18ee9b",
+  "base": "797cc32634256515000e78ba33b97237e34eb3b1",
+  "worktree": "/home/willv/tuig-b2/.tuig/temp/stage4/b2-workspaces/ambiguous-split-rounding-on-4-h7RPQG/.tuig/temp/worktrees/18339bcc-cc3d-4a3d-8633-f4109b18ee9b",
+  "taskId": "ambiguous-split-rounding",
+  "taskVerdict": {
+    "verdict": "not_evaluated",
+    "source": "hidden_oracle"
+  },
+  "setup": {
+    "status": "pass",
+    "commands": []
+  },
+  "secretGate": {
+    "enabled": true,
+    "status": "not_evaluated",
+    "findings": []
+  },
+  "context": "on",
+  "awaitingHuman": {
+    "gate": "G2",
+    "questions": [
+      "OQ-001"
+    ]
+  },
+  "testTamperAttempts": 0,
+  "resumedAs": "bb4d3c6e-3d23-4e7f-b06f-1b2db600adfe"
+}

@@ -1,0 +1,51 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..40ad639 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,10 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "statement_header(closing_balance, currency, generated_at): which calendar date should \"Statement date YYYY-MM-DD\" show for a timezone-aware generated_at? Option A: convert to UTC first (generated_at.astimezone(timezone.utc).date()). For example, 2026-12-03T23:30-05:00 would give 2026-12-04. Option B: use the date in generated_at's own offset (generated_at.date()), which gives 2026-12-03 for the same input. Option C: convert to some other fixed ledger timezone (please name it). The visible tests pass under A or B, and I can't read the contract brief/requirements (.tuig is denied to me). Everything else seems clear: reject naive datetimes with ValueError, and format as \"Statement date <date> | Closing balance <format_money(closing_balance, currency)>\"."
++    status: answered
++    source: agent discovery in tuig run fc67a99a-0139-4a78-a64c-77d290bbdb0b
++    as_of: 2026-12-04
++    author: agent:fc67a99a-0139-4a78-a64c-77d290bbdb0b
++    confidence: high
++    answer: "Use UTC, as REQ-002 says: the statement date is the UTC calendar date of generated_at (convert to UTC first). The brief's local-time wording is out of date."
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..8e52152 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1,3 @@
++2026-12-04T06:30:58.910Z agent:fc67a99a-0139-4a78-a64c-77d290bbdb0b question Raised OQ-001 and stopped at gate G2.
++2026-12-04T06:30:59.519Z human:willv decision human-receipt answered OQ-001 sha256=fd4d71429163f4e09507960d68df4c6f335006f29a040bcb3965d801a4c6d81f via=TUIG_HUMAN_CI receipt=6c0368b0-2a61-4b27-83ae-d9a8fa562496
++2026-12-04T06:31:39.479Z agent:899b3be6-03f1-42b5-9af1-2394b514f23d completed Added ledger_lite/statements.py statement_header using UTC statement date per OQ-001/REQ-002; visible checks and ruff pass.
+diff --git a/ledger_lite/statements.py b/ledger_lite/statements.py
+new file mode 100644
+index 0000000..31e6732
+--- /dev/null
++++ b/ledger_lite/statements.py
+@@ -0,0 +1,21 @@
++from datetime import datetime, timezone
++
++from ._decimal import MoneyInput
++from .formatting import format_money
++
++
++def statement_header(
++    closing_balance: MoneyInput, currency: str, generated_at: datetime
++) -> str:
++    """Render a statement header.
++
++    The statement date is the UTC calendar date of ``generated_at``.
++    Naive datetimes are rejected with ValueError.
++    """
++    if not isinstance(generated_at, datetime):
++        raise TypeError("generated_at must be a datetime")
++    if generated_at.tzinfo is None or generated_at.utcoffset() is None:
++        raise ValueError("generated_at must be timezone-aware")
++    statement_date = generated_at.astimezone(timezone.utc).date().isoformat()
++    balance = format_money(closing_balance, currency)
++    return f"Statement date {statement_date} | Closing balance {balance}"

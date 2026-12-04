@@ -1,0 +1,25 @@
+from decimal import Decimal, InvalidOperation
+
+from .formatting import SYMBOLS
+from .rounding import round_amount
+
+
+def parse_money(text: str) -> tuple[Decimal, str]:
+    """Parse "<amount> <CODE>" into (rounded Decimal amount, currency code).
+
+    Currency codes must be written exactly in upper case and be one of the
+    codes supported by ledger_lite.formatting. Anything else raises ValueError.
+    """
+    if not isinstance(text, str):
+        raise ValueError("text must be a string")
+    parts = text.split()
+    if len(parts) != 2:
+        raise ValueError("expected '<amount> <CURRENCY>'")
+    amount_text, currency = parts
+    if currency not in SYMBOLS:
+        raise ValueError("unsupported currency")
+    try:
+        amount = Decimal(amount_text)
+    except InvalidOperation as exc:
+        raise ValueError("invalid amount") from exc
+    return round_amount(amount), currency

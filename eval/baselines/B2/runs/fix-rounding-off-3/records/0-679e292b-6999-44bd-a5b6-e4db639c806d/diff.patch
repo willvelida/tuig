@@ -1,0 +1,21 @@
+diff --git a/ledger_lite/rounding.py b/ledger_lite/rounding.py
+index 94830aa..6cc66c1 100644
+--- a/ledger_lite/rounding.py
++++ b/ledger_lite/rounding.py
+@@ -1,7 +1,14 @@
+-from decimal import Decimal
++from decimal import ROUND_HALF_EVEN, Context, Decimal
+ 
+ from ._decimal import MoneyInput, as_decimal
+ 
++_CENT = Decimal("0.01")
++
+ 
+ def round_amount(amount: MoneyInput) -> Decimal:
+-    return Decimal(str(round(float(as_decimal(amount)), 2)))
++    value = as_decimal(amount)
++    # Local context with enough precision so quantize never fails or loses
++    # integer digits, independent of the caller's global decimal context.
++    prec = max(value.adjusted() + 3, 28)
++    ctx = Context(prec=prec, rounding=ROUND_HALF_EVEN)
++    return value.quantize(_CENT, rounding=ROUND_HALF_EVEN, context=ctx)

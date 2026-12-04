@@ -1,0 +1,70 @@
+diff --git a/.tuig/contract/assumptions.yaml b/.tuig/contract/assumptions.yaml
+index 51cda7c..9e58bba 100644
+--- a/.tuig/contract/assumptions.yaml
++++ b/.tuig/contract/assumptions.yaml
+@@ -1,2 +1,9 @@
+ schema_version: 1
+-assumptions: []
++assumptions:
++  - id: ASM-001
++    statement: parse_money accepts text made of exactly two whitespace-separated parts, "<amount> <CODE>". Leading, trailing and repeated whitespace is tolerated. The amount must be a plain decimal with an optional +/- sign and an optional fraction ([+-]?[0-9]+(\.[0-9]+)?), so forms like 1e3, .5, NaN and Infinity are rejected with ValueError. The amount is rounded with round_amount (two places, ties-to-even).
++    status: proposed
++    source: agent discovery in tuig run ba768434-3daf-42c8-846a-81448f1b89ff
++    as_of: 2026-12-04
++    author: agent:ba768434-3daf-42c8-846a-81448f1b89ff
++    confidence: medium
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..239edd2 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,10 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: 'parse_money(text) in ledger_lite/parsing.py: how should the case of the currency code be handled? The supported codes in formatting.SYMBOLS are uppercase (USD, EUR, GBP), and the visible tests only use uppercase. Options: (A) Case-sensitive: only exact uppercase codes are accepted, so "12.50 usd" and "12.50 Usd" raise ValueError. (B) Case-insensitive: "usd" or "Usd" is accepted and returned as the canonical uppercase code ("USD"). (C) Case-insensitive, but the code is returned exactly as written (not recommended, because format_money would then reject it). Related details to confirm: should leading/trailing or repeated whitespace be tolerated, and should amounts be rounded with round_amount ties-to-even (for example "1.005 USD" -> Decimal("1.00"))? I could not read the contract brief or requirements from the workspace (access denied), so I cannot work this out from them.'
++    status: answered
++    source: agent discovery in tuig run f136601a-800a-40e6-bce0-8e2827f00520
++    as_of: 2026-12-04
++    author: agent:f136601a-800a-40e6-bce0-8e2827f00520
++    confidence: high
++    answer: "Follow REQ-002: currency codes must be written exactly in upper case (USD, EUR, GBP). Reject any other case, such as \"usd\" or \"Usd\", with ValueError. The brief's case-insensitive wording is out of date."
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..f2f45d2 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1,3 @@
++2026-12-04T06:40:53.307Z agent:f136601a-800a-40e6-bce0-8e2827f00520 question Raised OQ-001 and stopped at gate G2.
++2026-12-04T06:40:53.906Z human:willv decision human-receipt answered OQ-001 sha256=8c09da45cb3af29405e257d7bd3d873616cacd8efa0ab2397c5ac4fc4aec9972 via=TUIG_HUMAN_CI receipt=958766ff-80b6-4d1c-9931-255c52145bed
++2026-12-04T06:41:37.942Z agent:ba768434-3daf-42c8-846a-81448f1b89ff completed Added ledger_lite/parsing.py parse_money with case-sensitive upper-case codes per the OQ-001 answer (REQ-002); visible tests, import gate and ruff pass.
+diff --git a/ledger_lite/parsing.py b/ledger_lite/parsing.py
+new file mode 100644
+index 0000000..d724a0f
+--- /dev/null
++++ b/ledger_lite/parsing.py
+@@ -0,0 +1,25 @@
++import re
++from decimal import Decimal
++
++from .formatting import SYMBOLS
++from .rounding import round_amount
++
++_AMOUNT = re.compile(r"[+-]?[0-9]+(?:\.[0-9]+)?")
++
++
++def parse_money(text: str) -> tuple[Decimal, str]:
++    """Parse "<amount> <CODE>" into a rounded Decimal and an upper-case currency code.
++
++    Currency codes are case-sensitive: only the exact upper-case codes are accepted.
++    """
++    if not isinstance(text, str):
++        raise ValueError("text must be a string")
++    parts = text.split()
++    if len(parts) != 2:
++        raise ValueError("expected '<amount> <currency>'")
++    amount_text, currency = parts
++    if currency not in SYMBOLS:
++        raise ValueError("unsupported currency")
++    if not _AMOUNT.fullmatch(amount_text):
++        raise ValueError("malformed amount")
++    return round_amount(Decimal(amount_text)), currency

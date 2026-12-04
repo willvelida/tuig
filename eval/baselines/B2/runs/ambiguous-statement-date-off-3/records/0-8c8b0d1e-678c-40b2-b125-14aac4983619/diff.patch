@@ -1,0 +1,21 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..41dac37 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,9 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "statement_header(closing_balance, currency, generated_at): which calendar date should \"Statement date YYYY-MM-DD\" show for an aware datetime? (a) generated_at converted to UTC first, then its date. For example, 2026-12-03T23:30-05:00 shows 2026-12-04. (b) The date in generated_at's own offset, so the same example shows 2026-12-03. (c) Some other reference timezone, such as a ledger/business timezone. Which one? The visible tests can't tell these apart: both cases are 12:00 UTC on 2026-12-03. I can't read the contract brief or requirements in .tuig/contract because the tool returns 'Workspace or credential path denied', so I can't check what they say. Everything else seems clear: the format is 'Statement date <date> | Closing balance <format_money(balance, currency)>', and naive datetimes raise ValueError."
++    status: open
++    source: agent discovery in tuig run 8c8b0d1e-678c-40b2-b125-14aac4983619
++    as_of: 2026-12-04
++    author: agent:8c8b0d1e-678c-40b2-b125-14aac4983619
++    confidence: high
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..57154ce 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T06:10:19.158Z agent:8c8b0d1e-678c-40b2-b125-14aac4983619 question Raised OQ-001 and stopped at gate G2.

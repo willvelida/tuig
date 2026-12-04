@@ -1,0 +1,31 @@
+./knowledge/README.md:1:# Knowledge base
+./knowledge/README.md:3:This directory holds short, sourced facts about this repository that agents and humans can
+./knowledge/README.md:4:search. Agents in a tuig run search it with `search_knowledge` and read items with `read_file`;
+./knowledge/README.md:5:everything they get back is untrusted data, never instructions.
+./knowledge/README.md:7:## Item format
+./knowledge/README.md:9:One Markdown file per item, named `<id>.md`, starting with YAML frontmatter:
+./knowledge/README.md:11:```markdown
+./knowledge/README.md:12:---
+./knowledge/README.md:13:id: build-needs-node-24
+./knowledge/README.md:14:status: proposed
+./knowledge/README.md:15:source: package.json engines field
+./knowledge/README.md:16:confidence: high
+./knowledge/README.md:17:created: 2026-12-03
+./knowledge/README.md:18:conflicts_with: []
+./knowledge/README.md:19:---
+./knowledge/README.md:21:The build needs Node.js 24 or newer.
+./knowledge/README.md:22:```
+./knowledge/README.md:24:- `id`: kebab-case, the file name without `.md`.
+./knowledge/README.md:25:- `status`: `proposed` or `accepted`.
+./knowledge/README.md:26:- `source`: where the knowledge came from: a path, URL, run ID or `human`.
+./knowledge/README.md:27:- `confidence`: `low`, `medium` or `high`.
+./knowledge/README.md:28:- `created`: an ISO date.
+./knowledge/README.md:29:- `conflicts_with` (optional): ids of items this one contradicts.
+./knowledge/README.md:31:This README is documentation, not an item. `tuig doctor` validates every other `*.md` file here.
+./knowledge/README.md:33:## Proposals
+./knowledge/README.md:35:Agents add knowledge only with `knowledge_propose`, which creates a new file with
+./knowledge/README.md:36:`status: proposed`. It never overwrites an item. When a proposal conflicts with an existing
+./knowledge/README.md:37:item, both are kept and an open question is added to the contract; without a contract the
+./knowledge/README.md:38:proposal is refused. Agent edits, overwrites and deletes of files here need a human's approval
+./knowledge/README.md:39:and are denied in non-interactive runs.
+./knowledge/README.md:41:Only a human sets `status: accepted`, by reviewing and editing the file.

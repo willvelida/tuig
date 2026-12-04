@@ -1,0 +1,1 @@
+{"message":"Edit restored: new lint errors.","diagnostics":[{"tool":"fixture lint","file":"/home/willv/tuig-b2/.tuig/temp/stage4/b2-workspaces/ambiguous-currency-case-off-2-X9P586/.tuig/temp/worktrees/aa152083-c5e3-4f3b-a3e7-aa3b836a9237/ledger_lite/parsing.py","line":21,"col":12,"rule":"F821","severity":"error","message":"Undefined name `_AMOUNT_RE`"}]}

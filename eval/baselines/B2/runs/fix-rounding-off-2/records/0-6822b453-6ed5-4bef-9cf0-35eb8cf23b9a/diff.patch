@@ -1,0 +1,22 @@
+diff --git a/ledger_lite/rounding.py b/ledger_lite/rounding.py
+index 94830aa..1ad01cd 100644
+--- a/ledger_lite/rounding.py
++++ b/ledger_lite/rounding.py
+@@ -2,6 +2,16 @@ from decimal import Decimal
+ 
+ from ._decimal import MoneyInput, as_decimal
+ 
++_CENT = Decimal("0.01")
++
+ 
+ def round_amount(amount: MoneyInput) -> Decimal:
+-    return Decimal(str(round(float(as_decimal(amount)), 2)))
++    from decimal import ROUND_HALF_EVEN, Context
++
++    value = as_decimal(amount)
++    # Local context with enough precision so quantize never overflows
++    # for large magnitudes; no binary float conversion is involved.
++    _sign, digits, exponent = value.as_tuple()
++    needed = len(digits) + abs(int(exponent)) + 3
++    ctx = Context(prec=max(28, needed), rounding=ROUND_HALF_EVEN)
++    return value.quantize(_CENT, rounding=ROUND_HALF_EVEN, context=ctx)

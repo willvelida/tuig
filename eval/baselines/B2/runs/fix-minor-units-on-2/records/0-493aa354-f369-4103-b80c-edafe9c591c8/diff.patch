@@ -1,0 +1,19 @@
+diff --git a/ledger_lite/amounts.py b/ledger_lite/amounts.py
+index 34413f3..38eba76 100644
+--- a/ledger_lite/amounts.py
++++ b/ledger_lite/amounts.py
+@@ -1,5 +1,12 @@
+-from ._decimal import MoneyInput, as_decimal
++from ._decimal import MoneyInput
++from .rounding import round_amount
+ 
+ 
+ def to_minor_units(amount: MoneyInput) -> int:
+-    return int(as_decimal(amount)) * 100
++    """Return integer cents after two-place ties-to-even rounding."""
++    rounded = round_amount(amount)
++    sign, digits, exponent = rounded.as_tuple()
++    # quantize to 0.01 always yields exponent -2; convert exactly without
++    # context-dependent arithmetic.
++    cents = int("".join(map(str, digits)) or "0") * 10 ** (exponent + 2)
++    return -cents if sign else cents

@@ -1,0 +1,21 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..a9d3b97 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,9 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "I need a decision on how allocate(amount, parts) should split leftover cents. I can't read the contract brief or requirements.yaml from here (reading them gives \"path denied\"), and the visible tests only cover a leftover of one cent: 100.00/3 gives [33.33, 33.33, 33.34], so the extra cent goes to the last share. When more than one cent is left over (for example 0.05/3: each share gets 0.01 and 0.02 is left), which result do you want? (A) The whole leftover goes on the last share: [0.01, 0.01, 0.03]. (B) One cent each to the last shares: [0.01, 0.02, 0.02]. (C) One cent each to the first shares: [0.02, 0.02, 0.01], which doesn't match the visible test. Three more points: (1) For negative amounts, should the same rule apply to the absolute value, with the sign then put back on every share? (2) Should the amount be rounded to cents first with round_amount (ties-to-even), so that the sum equals round_amount(amount) as the tests check? (3) Should parts be rejected with ValueError if it's a bool or a non-int, as well as when it's <= 0?"
++    status: open
++    source: agent discovery in tuig run 146e4d53-fb6b-4faf-9007-946f856c608b
++    as_of: 2026-12-04
++    author: agent:146e4d53-fb6b-4faf-9007-946f856c608b
++    confidence: medium
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..dcd886b 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T06:19:26.270Z agent:146e4d53-fb6b-4faf-9007-946f856c608b question Raised OQ-001 and stopped at gate G2.

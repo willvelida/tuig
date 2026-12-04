@@ -1,0 +1,20 @@
+diff --git a/ledger_lite/amounts.py b/ledger_lite/amounts.py
+index 34413f3..fc87638 100644
+--- a/ledger_lite/amounts.py
++++ b/ledger_lite/amounts.py
+@@ -1,5 +1,14 @@
++from decimal import localcontext
++
+ from ._decimal import MoneyInput, as_decimal
++from .rounding import round_amount
+ 
+ 
+ def to_minor_units(amount: MoneyInput) -> int:
+-    return int(as_decimal(amount)) * 100
++    """Return integer minor units (cents) after two-place ties-to-even rounding."""
++    value = as_decimal(amount)
++    with localcontext() as ctx:
++        # Ensure enough precision so quantize/multiply are exact for large values.
++        ctx.prec = max(ctx.prec, value.adjusted() + 10)
++        rounded = round_amount(value)
++        return int(rounded.scaleb(2))

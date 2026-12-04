@@ -1,0 +1,5 @@
+./AGENTS.md:28:    "ledger_lite/allocation.py"
+./AGENTS.md:33:edit changes existing files only: to add ledger_lite/allocation.py, run the exact cp argv above, then replace the copied content with edit.
+./tests-visible/test_feature.py:6:from ledger_lite.allocation import allocate
+./tests-visible/test_feature.py:18:    shares = allocate(amount, parts)
+./tests-visible/test_feature.py:27:        allocate("1.00", parts)

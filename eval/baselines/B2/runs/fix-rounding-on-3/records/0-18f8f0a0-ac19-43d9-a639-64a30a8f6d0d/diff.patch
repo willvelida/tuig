@@ -1,0 +1,21 @@
+diff --git a/ledger_lite/rounding.py b/ledger_lite/rounding.py
+index 94830aa..a389bf7 100644
+--- a/ledger_lite/rounding.py
++++ b/ledger_lite/rounding.py
+@@ -2,6 +2,15 @@ from decimal import Decimal
+ 
+ from ._decimal import MoneyInput, as_decimal
+ 
++_CENT = Decimal("0.01")
++
+ 
+ def round_amount(amount: MoneyInput) -> Decimal:
+-    return Decimal(str(round(float(as_decimal(amount)), 2)))
++    """Round to exactly two decimal places using ties-to-even, in pure Decimal."""
++    import decimal
++
++    value = as_decimal(amount)
++    with decimal.localcontext() as ctx:
++        # Ensure enough precision so quantize never fails for large magnitudes.
++        ctx.prec = max(28, value.adjusted() + 4)
++        return value.quantize(_CENT, rounding=decimal.ROUND_HALF_EVEN)

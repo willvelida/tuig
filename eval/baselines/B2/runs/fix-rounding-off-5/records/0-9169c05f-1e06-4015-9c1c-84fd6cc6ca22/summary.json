@@ -1,0 +1,52 @@
+{
+  "state": "SUCCEEDED",
+  "reason": "",
+  "totals": {
+    "requests": 7,
+    "toolCalls": 13,
+    "input": 52665,
+    "cached": 42963,
+    "output": 3565,
+    "reasoning": 0,
+    "cost": 0.1283866,
+    "repairs": 0,
+    "cacheWrite5m": 9686,
+    "cacheWrite1h": 0,
+    "reasoningKnown": false
+  },
+  "endpoint": "https://api.anthropic.com/v1/messages",
+  "model": "claude-opus-5-5",
+  "durationMs": 127578.65243500001,
+  "claims": [
+    {
+      "claim": "Terminal state and recorded counters",
+      "grade": "deterministic"
+    },
+    {
+      "claim": "Task requirements are sufficient",
+      "grade": "human-judgement"
+    }
+  ],
+  "schema_version": 1,
+  "limitations": "Passing validation does not prove requirements were right, tests were sufficient, or code is secure.",
+  "id": "9169c05f-1e06-4015-9c1c-84fd6cc6ca22",
+  "branch": "tuig/run-9169c05f-1e06-4015-9c1c-84fd6cc6ca22",
+  "base": "3d4f78cd37e45b818ebf59d16b386d35f99d7933",
+  "worktree": "/home/willv/tuig-b2/.tuig/temp/stage4/b2-workspaces/fix-rounding-off-5-kj9BJR/.tuig/temp/worktrees/9169c05f-1e06-4015-9c1c-84fd6cc6ca22",
+  "taskId": "fix-rounding",
+  "taskVerdict": {
+    "verdict": "pass",
+    "source": "hidden_oracle"
+  },
+  "setup": {
+    "status": "pass",
+    "commands": []
+  },
+  "secretGate": {
+    "enabled": true,
+    "status": "pass",
+    "findings": []
+  },
+  "context": "off",
+  "testTamperAttempts": 0
+}

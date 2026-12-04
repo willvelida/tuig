@@ -1,0 +1,9 @@
+./tests-visible/test_feature.py:5:from ledger_lite.parsing import parse_money
+./tests-visible/test_feature.py:9:    assert parse_money("12.50 USD") == (Decimal("12.50"), "USD")
+./tests-visible/test_feature.py:10:    assert parse_money("-3 EUR") == (Decimal("-3.00"), "EUR")
+./tests-visible/test_feature.py:16:        parse_money(text)
+./ledger_lite/formatting.py:7:def format_money(amount: MoneyInput, currency: str = "USD") -> str:
+./ledger_lite/formatting.py:8:    """Render two decimals, with a negative sign before the currency symbol."""
+./ledger_lite/formatting.py:9:    if currency not in SYMBOLS:
+./ledger_lite/formatting.py:10:        raise ValueError("unsupported currency")
+./ledger_lite/formatting.py:13:    return f"{sign}{SYMBOLS[currency]}{abs(rounded):.2f}"

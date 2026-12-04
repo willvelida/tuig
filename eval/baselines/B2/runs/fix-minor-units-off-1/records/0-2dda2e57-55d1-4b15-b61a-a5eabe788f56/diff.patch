@@ -1,0 +1,12 @@
+diff --git a/ledger_lite/amounts.py b/ledger_lite/amounts.py
+index 34413f3..916d83b 100644
+--- a/ledger_lite/amounts.py
++++ b/ledger_lite/amounts.py
+@@ -2,4 +2,6 @@ from ._decimal import MoneyInput, as_decimal
+ 
+ 
+ def to_minor_units(amount: MoneyInput) -> int:
+-    return int(as_decimal(amount)) * 100
++    from .rounding import round_amount
++
++    return int(round_amount(as_decimal(amount)).scaleb(2))

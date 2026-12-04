@@ -1,0 +1,3 @@
+[tuig/run-146e4d53-fb6b-4faf-9007-946f856c608b 3358b7a] Add allocate() with ties-to-even shares and last-share remainder
+ 1 file changed, 33 insertions(+)
+ create mode 100644 ledger_lite/allocation.py

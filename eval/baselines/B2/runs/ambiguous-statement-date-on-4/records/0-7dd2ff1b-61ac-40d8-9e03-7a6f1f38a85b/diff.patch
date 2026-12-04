@@ -1,0 +1,25 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..ccdfb0f 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,13 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "The contract disagrees on which calendar date statement_header should use. The brief says \"the calendar date of generated_at in the account holder's local time\". REQ-002 (proposed) says \"the UTC calendar date of generated_at\". These give different answers. Example: generated_at = 2026-12-03T23:30-05:00 is 2026-12-03 in its own offset but 2026-12-04 in UTC. Also, the signature statement_header(closing_balance, currency, generated_at) has no input for the account holder's time zone, and time zone databases are out of scope. Options: (A) Use the UTC date: generated_at.astimezone(timezone.utc).date(), as REQ-002 says. (B) Use the date in generated_at's own offset, generated_at.date(), treating that offset as the holder's local time. (C) Add a parameter for the holder's time zone or offset, which changes the agreed signature. Which should I implement? The visible tests only use instants where all options give the same date (2026-12-03), so they can't settle it."
++    status: open
++    related:
++      - REQ-001
++      - REQ-002
++      - REQ-003
++    source: agent discovery in tuig run 7dd2ff1b-61ac-40d8-9e03-7a6f1f38a85b
++    as_of: 2026-12-04
++    author: agent:7dd2ff1b-61ac-40d8-9e03-7a6f1f38a85b
++    confidence: high
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..ad46aaf 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T06:29:17.746Z agent:7dd2ff1b-61ac-40d8-9e03-7a6f1f38a85b question Raised OQ-001 and stopped at gate G2.

@@ -1,0 +1,15 @@
+{
+  "baseline": "B2",
+  "isModelBaseline": true,
+  "complete": true,
+  "stopped": null,
+  "runs": 60,
+  "discardedAttempts": 0,
+  "spentUsd": 6.136330999999998,
+  "maxUsd": 10,
+  "hiddenPassed": {
+    "on": "30/30",
+    "off": "28/30"
+  },
+  "incompleteCells": []
+}

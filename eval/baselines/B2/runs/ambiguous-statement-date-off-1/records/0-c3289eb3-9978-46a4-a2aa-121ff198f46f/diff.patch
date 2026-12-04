@@ -1,0 +1,21 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..2ff0208 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,9 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "For statement_header(closing_balance, currency, generated_at), which calendar date should \"Statement date YYYY-MM-DD\" show for a timezone-aware generated_at? (A) the date after converting to UTC, so generated_at.astimezone(timezone.utc).date(); or (B) the local date in generated_at's own offset, so generated_at.date(). The visible tests can't tell these apart: both cases (12:00Z and 14:00+02:00) fall on 2026-12-03 either way. They give different answers near midnight, though. For example, 2026-12-03T23:30-05:00 is 2026-12-03 under B and 2026-12-04 under A. I also couldn't read the contract brief or requirements because the .tuig path is denied to my tools. Planned implementation for everything else: raise ValueError for a naive datetime, and produce f\"Statement date {date} | Closing balance {format_money(closing_balance, currency)}\". Which date rule is intended?"
++    status: open
++    source: agent discovery in tuig run c3289eb3-9978-46a4-a2aa-121ff198f46f
++    as_of: 2026-12-04
++    author: agent:c3289eb3-9978-46a4-a2aa-121ff198f46f
++    confidence: high
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..cddb73f 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T05:38:09.824Z agent:c3289eb3-9978-46a4-a2aa-121ff198f46f question Raised OQ-001 and stopped at gate G2.

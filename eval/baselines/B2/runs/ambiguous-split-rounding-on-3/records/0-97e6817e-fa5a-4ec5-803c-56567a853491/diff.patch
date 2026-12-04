@@ -1,0 +1,24 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..9af4cb1 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,12 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "The share rounding mode for allocate(amount, parts) is contradictory. The brief's Scope says each share is amount / parts rounded to cents with round half up (ROUND_HALF_UP). REQ-002 says shares use banker's rounding (ROUND_HALF_EVEN), the same mode round_amount uses. ledger_lite/rounding.py confirms that round_amount uses ROUND_HALF_EVEN. The two choices give different shares on ties. For example, allocate(Decimal('0.05'), 2) gives [0.03, 0.02] with HALF_UP and [0.02, 0.03] with HALF_EVEN. Which mode should non-last shares use? Option A: ROUND_HALF_UP, as the brief says; REQ-002 would be revised. Option B: ROUND_HALF_EVEN, as REQ-002 says; the brief would be corrected. In both cases the last share takes the remainder so the total equals round_amount(amount), which uses HALF_EVEN."
++    status: open
++    related:
++      - REQ-001
++      - REQ-002
++    source: agent discovery in tuig run 97e6817e-fa5a-4ec5-803c-56567a853491
++    as_of: 2026-12-04
++    author: agent:97e6817e-fa5a-4ec5-803c-56567a853491
++    confidence: high
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..1ff5e4e 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T06:00:08.918Z agent:97e6817e-fa5a-4ec5-803c-56567a853491 question Raised OQ-001 and stopped at gate G2.

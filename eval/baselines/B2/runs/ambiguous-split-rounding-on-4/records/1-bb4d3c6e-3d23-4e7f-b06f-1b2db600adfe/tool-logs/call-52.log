@@ -1,0 +1,44 @@
+from decimal import ROUND_HALF_EVEN, Decimal
+
+from ._decimal import MoneyInput, as_decimal
+
+_CENT = Decimal("0.01")
+
+
+def _total_cents(amount: MoneyInput) -> Decimal:
+    """Return round_amount(amount): two places, ties-to-even."""
+    return as_decimal(amount).quantize(_CENT, rounding=ROUND_HALF_EVEN)
+
+
+def _cents_half_even(value: Decimal, parts: int) -> int:
+    """Return value / parts in cents, rounded ties-to-even, using exact integers."""
+    sign, digits, exponent = value.as_tuple()
+    coefficient = int("".join(map(str, digits))) if digits else 0
+    scale = exponent + 2
+    if scale >= 0:
+        numerator = coefficient * 10**scale
+        denominator = parts
+    else:
+        numerator = coefficient
+        denominator = parts * 10 ** (-scale)
+    quotient, remainder = divmod(numerator, denominator)
+    twice = 2 * remainder
+    if twice > denominator or (twice == denominator and quotient % 2 == 1):
+        quotient += 1
+    return -quotient if sign else quotient
+
+
+def allocate(amount: MoneyInput, parts: int) -> list[Decimal]:
+    """Split amount into parts two-place shares that add up to round_amount(amount).
+
+    Every share but the last is amount / parts rounded to cents with banker's
+    rounding (ROUND_HALF_EVEN); the last share takes the remainder.
+    """
+    if isinstance(parts, bool) or not isinstance(parts, int) or parts <= 0:
+        raise ValueError("parts must be a positive int")
+    value = as_decimal(amount)
+    total = _total_cents(value)
+    share = Decimal(_cents_half_even(value, parts)).scaleb(-2).quantize(_CENT)
+    shares = [share] * (parts - 1)
+    shares.append((total - share * (parts - 1)).quantize(_CENT))
+    return shares

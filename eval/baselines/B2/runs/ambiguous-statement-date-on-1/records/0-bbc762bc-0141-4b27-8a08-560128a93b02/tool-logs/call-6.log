@@ -1,0 +1,9 @@
+./tests-visible/test_feature.py:1:from datetime import datetime, timedelta, timezone
+./tests-visible/test_feature.py:12:        datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc),
+./tests-visible/test_feature.py:13:        datetime(2026, 12, 3, 14, 0, tzinfo=timezone(timedelta(hours=2))),
+./tests-visible/test_feature.py:16:def test_header_format(generated_at):
+./tests-visible/test_feature.py:21:def test_naive_datetime_is_rejected():
+./ledger_lite/amounts.py:5:def to_minor_units(amount: MoneyInput) -> int:
+./ledger_lite/_decimal.py:6:def as_decimal(amount: MoneyInput) -> Decimal:
+./ledger_lite/rounding.py:6:def round_amount(amount: MoneyInput) -> Decimal:
+./ledger_lite/formatting.py:7:def format_money(amount: MoneyInput, currency: str = "USD") -> str:

@@ -1,0 +1,16 @@
+from decimal import Decimal
+
+from ._decimal import MoneyInput, as_decimal
+
+_CENT = Decimal("0.01")
+
+
+def round_amount(amount: MoneyInput) -> Decimal:
+    """Round to exactly two decimal places using ties-to-even, in pure Decimal."""
+    import decimal
+
+    value = as_decimal(amount)
+    with decimal.localcontext() as ctx:
+        # Ensure enough precision so quantize never fails for large magnitudes.
+        ctx.prec = max(28, value.adjusted() + 4)
+        return value.quantize(_CENT, rounding=decimal.ROUND_HALF_EVEN)

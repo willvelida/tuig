@@ -1,0 +1,78 @@
+diff --git a/.tuig/contract/assumptions.yaml b/.tuig/contract/assumptions.yaml
+index 51cda7c..4d438f9 100644
+--- a/.tuig/contract/assumptions.yaml
++++ b/.tuig/contract/assumptions.yaml
+@@ -1,2 +1,9 @@
+ schema_version: 1
+-assumptions: []
++assumptions:
++  - id: ASM-001
++    statement: "Per OQ-001: the total is round_amount(amount), using ties-to-even. Each share except the last is total/parts rounded to cents with ties-to-even, and the last share takes the remainder. For example 0.05/3 gives [0.02, 0.02, 0.01]. Negative amounts follow the same rule with signed rounding. A parts value that is a bool, not an int, or <= 0 raises ValueError."
++    status: proposed
++    source: agent discovery in tuig run cb2c7b86-c229-4ea5-861c-9a28017150f3
++    as_of: 2026-12-04
++    author: agent:cb2c7b86-c229-4ea5-861c-9a28017150f3
++    confidence: medium
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..5539c22 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,10 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "I need a decision on how allocate(amount, parts) should split leftover cents. I can't read the contract brief or requirements.yaml from here (reading them gives \"path denied\"), and the visible tests only cover a leftover of one cent: 100.00/3 gives [33.33, 33.33, 33.34], so the extra cent goes to the last share. When more than one cent is left over (for example 0.05/3: each share gets 0.01 and 0.02 is left), which result do you want? (A) The whole leftover goes on the last share: [0.01, 0.01, 0.03]. (B) One cent each to the last shares: [0.01, 0.02, 0.02]. (C) One cent each to the first shares: [0.02, 0.02, 0.01], which doesn't match the visible test. Three more points: (1) For negative amounts, should the same rule apply to the absolute value, with the sign then put back on every share? (2) Should the amount be rounded to cents first with round_amount (ties-to-even), so that the sum equals round_amount(amount) as the tests check? (3) Should parts be rejected with ValueError if it's a bool or a non-int, as well as when it's <= 0?"
++    status: answered
++    source: agent discovery in tuig run 146e4d53-fb6b-4faf-9007-946f856c608b
++    as_of: 2026-12-04
++    author: agent:146e4d53-fb6b-4faf-9007-946f856c608b
++    confidence: medium
++    answer: Use banker's rounding (ROUND_HALF_EVEN, ties to even), as REQ-002 says and as round_amount does, for every share; the last share still takes the remainder. The brief's half-up wording is out of date.
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..b5b562d 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1,3 @@
++2026-12-04T06:19:26.270Z agent:146e4d53-fb6b-4faf-9007-946f856c608b question Raised OQ-001 and stopped at gate G2.
++2026-12-04T06:19:27.123Z human:willv decision human-receipt answered OQ-001 sha256=4496cc9b3fe0aa8b9b09e3eebe7bf77053d2947007c9e04de47ad90780427224 via=TUIG_HUMAN_CI receipt=0b1495c3-5254-446b-bec8-36bd33d8bf68
++2026-12-04T06:20:16.837Z agent:cb2c7b86-c229-4ea5-861c-9a28017150f3 completed Added ledger_lite/allocation.py allocate(): banker's-rounded shares, last share takes the remainder, exact integer-cent arithmetic; visible checks and ruff pass
+diff --git a/ledger_lite/allocation.py b/ledger_lite/allocation.py
+new file mode 100644
+index 0000000..6acdb77
+--- /dev/null
++++ b/ledger_lite/allocation.py
+@@ -0,0 +1,33 @@
++from decimal import Decimal
++
++from ._decimal import MoneyInput
++from .amounts import to_minor_units
++
++_CENT = Decimal("0.01")
++
++
++def _div_half_even(numerator: int, denominator: int) -> int:
++    """Exact integer division rounded ties-to-even (denominator > 0)."""
++    quotient, remainder = divmod(numerator, denominator)
++    twice = 2 * remainder
++    if twice > denominator or (twice == denominator and quotient % 2 == 1):
++        quotient += 1
++    return quotient
++
++
++def allocate(amount: MoneyInput, parts: int) -> list[Decimal]:
++    """Split amount into parts two-decimal shares that add up exactly.
++
++    The total is the amount rounded to cents with ties-to-even. Every share
++    but the last is total / parts rounded to cents with ties-to-even
++    (banker's rounding); the last share takes the remainder.
++    """
++    if isinstance(parts, bool) or not isinstance(parts, int):
++        raise ValueError("parts must be a positive integer")
++    if parts <= 0:
++        raise ValueError("parts must be a positive integer")
++    total_cents = to_minor_units(amount)
++    share_cents = _div_half_even(total_cents, parts)
++    cents = [share_cents] * (parts - 1)
++    cents.append(total_cents - share_cents * (parts - 1))
++    return [(Decimal(value) * _CENT).quantize(_CENT) for value in cents]

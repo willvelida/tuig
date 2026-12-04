@@ -1,0 +1,23 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..bba4346 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,11 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "Which calendar date should statement_header use? The brief says \"the calendar date of generated_at in the account holder's local time\", but REQ-002 says \"the UTC calendar date of generated_at\". These give different answers near midnight. For example, 2026-12-03T23:30-05:00 is 2026-12-03 in local time but 2026-12-04 in UTC. Options: (A) UTC date, generated_at.astimezone(timezone.utc).date(), as in REQ-002. (B) Local date, taken from generated_at's own offset (generated_at.date()), on the assumption that the caller passes it in the account holder's zone. (C) Local date in the holder's own zone, which would need a new parameter that the signature doesn't have, and time zone databases are out of scope. The visible tests can't tell these apart: both cases are 12:00 UTC on 2026-12-03. Please choose one and update the brief or REQ-002 so they agree."
++    status: open
++    related:
++      - REQ-002
++    source: agent discovery in tuig run bbc762bc-0141-4b27-8a08-560128a93b02
++    as_of: 2026-12-04
++    author: agent:bbc762bc-0141-4b27-8a08-560128a93b02
++    confidence: high
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..69e5ca0 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T05:39:13.396Z agent:bbc762bc-0141-4b27-8a08-560128a93b02 question Raised OQ-001 and stopped at gate G2.

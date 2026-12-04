@@ -1,0 +1,17 @@
+from decimal import ROUND_HALF_EVEN, Context, Decimal
+
+from ._decimal import MoneyInput, as_decimal
+
+_CENT = Decimal("0.01")
+
+
+def _quantize_cents(value: Decimal) -> Decimal:
+    # Local context with enough precision so large values are neither
+    # rejected nor rounded by the ambient context's precision.
+    prec = max(value.adjusted() + 3, 28)
+    ctx = Context(prec=prec, rounding=ROUND_HALF_EVEN)
+    return value.quantize(_CENT, rounding=ROUND_HALF_EVEN, context=ctx)
+
+
+def round_amount(amount: MoneyInput) -> Decimal:
+    return _quantize_cents(as_decimal(amount))
