@@ -68,6 +68,50 @@ export function notRun(call: { id: string; name: string }): Message {
   );
 }
 
+/** A human's G2 answer as the resume message carries it: the question ID and texts only. */
+export type HumanAnswer = { id: string; question: string; answer: string };
+
+/** Each field of the resume message is bounded like the contract schema's answer text. */
+export const ANSWER_FIELD_LIMIT = 4000;
+export const ANSWERS_LINE = 'Human answers since the stop:';
+
+/**
+ * The answers to the questions a G2 stop raised, from the run worktree's contract, in question
+ * order. Called only after g2Problems found every question answered with a valid receipt.
+ */
+export function g2Answers(worktree: string, questions: string[]): HumanAnswer[] {
+  const contract = readContract(worktree).contract;
+  return questions.map((id) => {
+    const question = contract.openQuestions.find((item) => item.id === id);
+    if (question?.status !== 'answered' || question.answer === undefined)
+      throw codedError('TUIG_E_RESUME', id + ' has no recorded answer.');
+    return {
+      id,
+      question: question.question.slice(0, ANSWER_FIELD_LIMIT),
+      answer: question.answer.slice(0, ANSWER_FIELD_LIMIT),
+    };
+  });
+}
+
+/**
+ * The resume message of a G2 resume (ADR 0060): a new user turn after the stop turn's tool
+ * results, so the stable prefix and the task message are unchanged and history stays
+ * append-only. It carries the human's answers in both context conditions; the contract excerpt
+ * stays withheld with context off.
+ */
+export function answersMessage(answers: HumanAnswer[]): Message {
+  return {
+    role: 'user',
+    content: untrusted(
+      'human:answers',
+      [
+        ANSWERS_LINE,
+        ...answers.map((a) => a.id + ': ' + a.question + '\nAnswer: ' + a.answer),
+      ].join('\n'),
+    ),
+  };
+}
+
 /** What a human does to clear gate G2 for a run and continue it. */
 export function g2NextAction(id: string, questions: string[]): string {
   return (
@@ -220,13 +264,22 @@ function history(
   const store = existingRecord(root, id);
   const { events } = readRun(store);
   const resumed = startOf(events).data.resume as
-    { from: string; turn: number; skipped?: { id: string; name: string }[] } | undefined;
+    | {
+        from: string;
+        turn: number;
+        skipped?: { id: string; name: string }[];
+        answers?: HumanAnswer[];
+      }
+    | undefined;
   const prior = resumed
     ? history(root, resumed.from, resumed.turn, depth + 1)
     : { conversation: [], totals: { ...ZERO }, repaired: {} };
   const conversation = [...prior.conversation];
   // A G2 resume answered the calls its stop skipped; rebuild them identically (ADR 0053).
   for (const call of resumed?.skipped ?? []) conversation.push(notRun(call));
+  // Then the resume message with the human's answers, as recorded (ADR 0060).
+  if (Array.isArray(resumed?.answers) && resumed.answers.length)
+    conversation.push(answersMessage(resumed.answers));
   const totals: Totals = { ...prior.totals };
   const repaired = new Map(Object.entries(prior.repaired));
   let failed: string[] | ValidationResult['checks'] = [];

@@ -43,11 +43,14 @@ import {
   type Workspace,
 } from '../../engine/workspace.js';
 import {
+  answersMessage,
+  g2Answers,
   g2NextAction,
   g2Problems,
   raisedQuestions,
   resumePoint,
   unrecordedQuestions,
+  type HumanAnswer,
 } from '../../runner/resume.js';
 import { CONTRACT_DIR, CONTRACT_FILES, readContract } from '../../engine/contract.js';
 import { contractExcerpt } from '../../runner/contract-excerpt.js';
@@ -249,6 +252,7 @@ export async function runCommand(options: {
         'Run-start integrity baseline is missing.',
         'Start a new run with a complete run-start baseline.',
       );
+    let heard: HumanAnswer[] | undefined;
     if (point) {
       workspace = openWorkspace(root, point.workspace.id, point.workspace.base);
       verifyWorkspace(workspace, savedIdentity!);
@@ -263,6 +267,7 @@ export async function runCommand(options: {
             ),
             { fix: g2NextAction(point.from, point.gate.questions) },
           );
+        heard = g2Answers(workspace.path, point.gate.questions);
       } else restoreCheckpoint(workspace, point.checkpoint.ref);
     } else workspace = createWorkspace(root, id);
     for (const check of checkConfig.checks)
@@ -330,12 +335,23 @@ export async function runCommand(options: {
     const agents = existsSync(join(root, 'AGENTS.md'))
       ? readFileSync(join(root, 'AGENTS.md'), 'utf8')
       : '';
-    // The context switch (ADR 0060) is recorded only when configured; a resumed run keeps the
-    // setting its stopped run recorded, so one task attempt never mixes conditions.
+    // The context switch (ADR 0060) is recorded only when configured. A resumed run keeps the
+    // setting its stopped run recorded, and one that recorded none ran with the default (on):
+    // the current configuration is never consulted, so one task attempt never mixes conditions.
     const recordedContext = previousStart?.context;
-    const contextSetting: 'on' | 'off' | undefined =
-      recordedContext === 'on' || recordedContext === 'off' ? recordedContext : config.context;
+    const contextSetting: 'on' | 'off' | undefined = point
+      ? recordedContext === 'on' || recordedContext === 'off'
+        ? recordedContext
+        : undefined
+      : config.context;
     const contextOff = contextSetting === 'off';
+    // A G2 resume carries the human's answers in a resume message in both conditions (ADR 0060),
+    // read when g2Problems verified them and redacted like the record.
+    const answers = heard?.map((a) => ({
+      id: a.id,
+      question: store.clean(a.question),
+      answer: store.clean(a.answer),
+    }));
     const excerpt = contractExcerpt(workspace.path);
     // Like AGENTS.md, skills come from the main repository and are decided once (ADR 0055).
     const skills = contextOff ? undefined : runSkills(root);
@@ -383,6 +399,7 @@ export async function runCommand(options: {
                       gate: point.gate.gate,
                       questions: point.gate.questions,
                       skipped: point.gate.skipped,
+                      ...(answers?.length ? { answers } : {}),
                     }
                   : {}),
               },
@@ -392,7 +409,9 @@ export async function runCommand(options: {
       ...(point
         ? {
             resume: {
-              conversation: point.conversation,
+              conversation: answers?.length
+                ? [...point.conversation, answersMessage(answers)]
+                : point.conversation,
               totals: point.totals,
               repaired: point.repaired,
             },

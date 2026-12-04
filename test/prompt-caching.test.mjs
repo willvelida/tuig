@@ -11,7 +11,8 @@ import {
   CACHE_BREAKPOINT_LIMIT,
   withPromptCaching,
 } from '../dist/runner/adapter/anthropic.js';
-import { control } from '../dist/runner/controller.js';
+import { assistantMessage, control, toolMessage } from '../dist/runner/controller.js';
+import { answersMessage } from '../dist/runner/resume.js';
 import { createRecord, readRun } from '../dist/engine/record.js';
 import { validateConfig } from '../dist/engine/repository-state.js';
 
@@ -220,6 +221,74 @@ test('withPromptCaching never exceeds four breakpoints, never marks assistant bl
     messages: [{ role: 'user', content: [{ type: 'text', text: 'task' }] }],
   });
   assert.deepEqual(breakpoints(single), ['/system/0', '/messages/0/content/0']);
+});
+
+test('the G2 resume message is a new user turn: signed thinking is kept and the prefix is stable', async (t) => {
+  const bodies = [];
+  const url = await server(t, (req, res) => {
+    let text = '';
+    req.on('data', (d) => (text += d));
+    req.on('end', () => {
+      bodies.push(JSON.parse(text));
+      res.end(
+        JSON.stringify({
+          content: [{ type: 'text', text: 'done' }],
+          stop_reason: 'end_turn',
+          usage: plainUsage,
+        }),
+      );
+    });
+  });
+  const root = mkdtempSync(join(tmpdir(), 'tuig-cache-resume-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const stop = {
+    message: null,
+    providerContent: thinking,
+    toolCalls: [{ id: 'native-1', name: 'read_file', arguments: { path: 'a.txt' } }],
+    usage: { input: 1, cached: 0, output: 1, reasoning: 0, cost: 0 },
+    stopReason: 'tool_calls',
+  };
+  const answers = [{ id: 'OQ-001', question: 'Up or even?', answer: 'Even.' }];
+  const zero = { requests: 1, toolCalls: 1, input: 1, cached: 0, output: 1, reasoning: 0, cost: 0 };
+  const context = {
+    agents: 'repo data',
+    instruction: 'Read the fixture.',
+    contract: 'excerpt',
+    contractHidden: true,
+  };
+  for (const conversation of [
+    [assistantMessage(stop), toolMessage('native-1', 'out', 'log')],
+    [assistantMessage(stop), toolMessage('native-1', 'out', 'log'), answersMessage(answers)],
+  ])
+    await control({
+      root,
+      store: createRecord(root, 'resume-' + conversation.length),
+      adapter: anthropicAdapter(config(url, { promptCaching: true })),
+      messages: [],
+      context,
+      resume: { conversation, totals: zero },
+      handleSIGINT: false,
+      validate: async () => ({ checks: [{ name: 'visible', passed: true }] }),
+    });
+  const [plain, resumed] = bodies;
+  assert.deepEqual(resumed.system, plain.system);
+  assert.deepEqual(resumed.tools, plain.tools);
+  assert.deepEqual(resumed.messages[0], plain.messages[0]);
+  assert.deepEqual(resumed.messages[1].content, thinking);
+  // The answers join the tool results' user turn after them, and only they are new.
+  const turn = resumed.messages[2].content;
+  assert.equal(resumed.messages.length, 3);
+  assert.deepEqual(turn[0], unmarked(plain).messages[2].content[0]);
+  assert.equal(turn[1].type, 'text');
+  assert.match(turn[1].text, /human:answers/);
+  assert.match(turn[1].text, /OQ-001: Up or even\?\nAnswer: Even\./);
+  assert.doesNotMatch(JSON.stringify(resumed.messages[0]), /contract:excerpt/);
+  assert.deepEqual(breakpoints(resumed), [
+    '/system/0',
+    '/messages/0/content/0',
+    '/messages/2/content/1',
+    '/tools/' + (resumed.tools.length - 1),
+  ]);
 });
 
 test('caching configuration is validated and requires the cache write price', () => {

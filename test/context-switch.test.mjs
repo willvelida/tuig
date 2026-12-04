@@ -248,10 +248,119 @@ test('a resumed run keeps the context its stopped run recorded', async (t) => {
   assert.equal(first(all, 'run_start').context, 'off');
   const request = first(all, 'model_request');
   assert.deepEqual(request.tools, TOOL_DEFINITIONS);
-  // With the excerpt withheld, the human's answer is not in the resumed run's prompt.
+  // The excerpt stays withheld, but the human's answer arrives through the resume message
+  // (owner decision: a common answer channel in both conditions).
   assert.equal(request.messages[1].content.includes('contract:excerpt'), false);
-  assert.equal(JSON.stringify(request.messages).includes('Fixed.'), false);
+  // With the excerpt withheld, the task message is byte-identical to the stopped run's.
+  assert.equal(
+    request.messages[1].content,
+    first(events(f, id), 'model_request').messages[1].content,
+  );
+  assertResumeMessage(f, id, all, [
+    { id: 'OQ-001', question: 'Should a.txt say fixed or done?', answer: 'Fixed.' },
+  ]);
+  assert.equal(JSON.stringify(request.messages).split('Fixed.').length, 2, 'only there');
   assert.equal(readRun(createRecord(f.repo, resumed.data.id)).summary.context, 'off');
+  const replay = await replayRun(resumed.data.id, f.repo);
+  assert.equal(replay.data.verified, true, JSON.stringify(replay));
+});
+
+const answer = (f, id, oq, text) =>
+  humanVerbCommand(
+    { verb: 'answer', id: oq, answer: text, run: id },
+    { cwd: f.repo, env: { ...process.env, TUIG_HUMAN_CI: '1' }, author: 'human:owner' },
+  );
+
+/**
+ * The resumed run's first request ends with the resume message, a new user turn after the stop
+ * turn's tool results; the system prefix equals the stopped run's.
+ */
+function assertResumeMessage(f, stoppedId, resumedEvents, answers, rounds = 1) {
+  const before = first(events(f, stoppedId), 'model_request');
+  const request = first(resumedEvents, 'model_request');
+  assert.deepEqual(request.messages[0], before.messages[0]);
+  const last = request.messages.at(-1);
+  assert.equal(last.role, 'user');
+  assert.equal(request.messages.at(-2).role, 'tool');
+  const inner = untrusted(
+    'human:answers',
+    [
+      'Human answers since the stop:',
+      ...answers.map((a) => a.id + ': ' + a.question + '\nAnswer: ' + a.answer),
+    ].join('\n'),
+  );
+  assert.equal(last.content, untrusted('conversation:data', inner));
+  assert.equal(request.messages.filter((m) => m.content?.includes('human:answers')).length, rounds);
+  assert.deepEqual(first(resumedEvents, 'run_start').resume.answers, answers);
+}
+
+test('context on: the excerpt shows the answer and the same resume message carries it', async (t) => {
+  const f = fixture(
+    t,
+    [
+      [call('q', 'ask_question', { question: 'Should a.txt say fixed or done?', blocking: true })],
+      [call('r', 'ask_question', { question: 'Keep a trailing newline?', blocking: true })],
+      [edit('e1')],
+    ],
+    'on',
+  );
+  const stopped = await run(f);
+  assert.equal(stopped.data.state, 'AWAITING_HUMAN', JSON.stringify(stopped));
+  assert.equal((await answer(f, stopped.data.id, 'OQ-001', 'Fixed.')).status, 'ok');
+  const second = await run(f, { resume: stopped.data.id, instruction: undefined });
+  assert.equal(second.data.state, 'AWAITING_HUMAN', JSON.stringify(second));
+  const secondEvents = events(f, second.data.id);
+  const asked = { id: 'OQ-001', question: 'Should a.txt say fixed or done?', answer: 'Fixed.' };
+  assertResumeMessage(f, stopped.data.id, secondEvents, [asked]);
+  const secondRequest = first(secondEvents, 'model_request');
+  assert.match(secondRequest.messages[1].content, /<untrusted source="contract:excerpt">/);
+  assert.match(secondRequest.messages[1].content, /OQ-001 \[answered\] .* Answer: Fixed\./);
+  // A second G2 round: the chained resume rebuilds the first resume message byte-identically,
+  // so history stays append-only, then appends the new answer.
+  assert.equal((await answer(f, second.data.id, 'OQ-002', 'Yes.')).status, 'ok');
+  const third = await run(f, { resume: second.data.id, instruction: undefined });
+  assert.equal(third.data.state, 'SUCCEEDED', JSON.stringify(third));
+  const thirdEvents = events(f, third.data.id);
+  const kept = secondRequest.messages.slice(2);
+  const thirdRequest = first(thirdEvents, 'model_request');
+  assert.deepEqual(thirdRequest.messages.slice(2, 2 + kept.length), kept);
+  assertResumeMessage(
+    f,
+    second.data.id,
+    thirdEvents,
+    [{ id: 'OQ-002', question: 'Keep a trailing newline?', answer: 'Yes.' }],
+    2,
+  );
+  for (const id of [second.data.id, third.data.id]) {
+    const replay = await replayRun(id, f.repo);
+    assert.equal(replay.data.verified, true, JSON.stringify(replay));
+  }
+});
+
+test('a resumed run that recorded no context keeps the default (on) after config changes to off', async (t) => {
+  const f = fixture(t, [
+    [call('q', 'ask_question', { question: 'Should a.txt say fixed or done?', blocking: true })],
+    [edit('e1')],
+  ]);
+  const stopped = await run(f);
+  assert.equal(stopped.data.state, 'AWAITING_HUMAN', JSON.stringify(stopped));
+  assert.equal(first(events(f, stopped.data.id), 'run_start').context, undefined);
+  assert.equal((await answer(f, stopped.data.id, 'OQ-001', 'Fixed.')).status, 'ok');
+  const config = JSON.parse(readFileSync(f.configPath, 'utf8'));
+  writeFileSync(f.configPath, JSON.stringify({ ...config, context: 'off' }));
+  const resumed = await run(f, { resume: stopped.data.id, instruction: undefined });
+  assert.equal(resumed.data.state, 'SUCCEEDED', JSON.stringify(resumed));
+  const all = events(f, resumed.data.id);
+  assert.equal(first(all, 'run_start').context, undefined);
+  assert.equal(readRun(createRecord(f.repo, resumed.data.id)).summary.context, undefined);
+  const request = first(all, 'model_request');
+  assert.deepEqual(request.tools, [
+    ...TOOL_DEFINITIONS,
+    ACTIVATE_SKILL_DEFINITION,
+    ...KNOWLEDGE_DEFINITIONS,
+  ]);
+  assert.match(request.messages[0].content, /<untrusted source="repository:skills">/);
+  assert.match(request.messages[1].content, /<untrusted source="contract:excerpt">/);
 });
 
 test('context accepts only on or off', () => {
