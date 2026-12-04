@@ -431,8 +431,15 @@ test('B0 and B1 bytes are unchanged: every SHA256SUMS entry verifies', () => {
         baseline + '/' + file,
       );
   }
-  // B2 holds only the committed plan and README until the owner's hosted run.
-  assert.deepEqual(readdirSync('eval/baselines/B2').sort(), ['README.md', 'plan.json']);
+  // B2 never holds replay or fabricated results: any results there are the owner's hosted run.
+  for (const name of ['results.json', 'results.partial.json']) {
+    const file = join('eval/baselines/B2', name);
+    if (existsSync(file)) {
+      const data = json(file);
+      assert.deepEqual([data.isModelBaseline, data.mode], [true, 'hosted'], name);
+    }
+  }
+  assert.ok(existsSync('eval/baselines/B2/README.md'));
 });
 
 test(
