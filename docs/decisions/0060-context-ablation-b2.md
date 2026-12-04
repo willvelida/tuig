@@ -202,3 +202,55 @@ equal pass rates), where the 10% sensitivity analysis is met. The results, run r
 report are committed byte-for-byte under `eval/baselines/B2/`. They are an early descriptive
 signal; Stage 5 repeats the ablation. A hand-written summary is in `eval/baselines/B2/RESULTS.md`
 (not listed in `SHA256SUMS.json`); `README.md` stays unchanged.
+
+## 2026-12-04 note: commit hashes rewritten for DCO sign-off
+
+To satisfy the DCO check on the Stage 4 pull request, the owner approved `git rebase --signoff fa0bb9b` on `feat/stage-4`. Every Stage 4 commit gained a `Signed-off-by` trailer and was re-signed. Each rewritten commit has the same tree and subject as its original, so the content is byte-identical. Hashes recorded before the rewrite map as below. In particular, B2's recorded `sourceCommit` `4645c1c8744ff554715616419af06329d7f7c7a7` is now `e57987afe0ce01f3689864bd0061ed6ac33e0357`, with the identical tree `35e1329b4f751f404046c9621ec31ffad2fb8ea2`. The generated B2 files are unchanged and still cite the original hash.
+
+| Before    | After     |
+| --------- | --------- |
+| `ed8e43a` | `9d414fb` |
+| `ceecd8d` | `5c12966` |
+| `93c2325` | `d471aaa` |
+| `b49bd6a` | `1cb13f4` |
+| `cbcc4eb` | `949dbc7` |
+| `2d0a344` | `9da407d` |
+| `774bc8a` | `c0b0a44` |
+| `f9accfd` | `fdfcadf` |
+| `b93a6dc` | `c1abc4c` |
+| `626376f` | `effb20a` |
+| `66250fa` | `67e8eff` |
+| `e9889b7` | `ec9f3bc` |
+| `5b3f69c` | `98a5605` |
+| `704431c` | `3b48d3f` |
+| `a2fa37b` | `50a1678` |
+| `876c494` | `b4295e9` |
+| `dbfb996` | `557d845` |
+| `5a29a3b` | `536f3e0` |
+| `d944288` | `8ab71b6` |
+| `4f463a9` | `6b89fd6` |
+| `b13614e` | `8a8c77a` |
+| `4c94bc7` | `98cf9c1` |
+| `e755c9c` | `6f36052` |
+| `a0b67a1` | `4bdcfc5` |
+| `e7531eb` | `4e4d11c` |
+| `cb25a6e` | `9c1d7c0` |
+| `e7b4bc1` | `c2cfe1c` |
+| `3a9c288` | `cfa81d7` |
+| `f65941d` | `b69e0c0` |
+| `2fc435c` | `4b2d0fd` |
+| `df816b1` | `6d5968c` |
+| `416a8bb` | `7b1f1e0` |
+| `f723ab5` | `c3894c4` |
+| `8953338` | `f325de9` |
+| `73d4404` | `52534ef` |
+| `3831f34` | `7331e84` |
+| `562a056` | `b7e79d2` |
+| `552a1aa` | `e37319e` |
+| `ef79777` | `d789f75` |
+| `4476e47` | `19d39bc` |
+| `c6057dd` | `9532411` |
+| `4645c1c` | `e57987a` |
+| `d55b30b` | `33813e7` |
+| `ad6d84f` | `a82f107` |
+| `514cb03` | `3a85856` |
