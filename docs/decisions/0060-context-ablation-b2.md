@@ -187,3 +187,17 @@ model's view while every gate stays on.
   `test/b2-measurement.test.mjs` (plan, fixture, arguments, cap, resume revision check, spend on
   throws and in-progress charging, G2 matching, report and the literal exit rule with its
   sensitivity analysis, B0 and B1 hashes, and the opt-in replay run with `TUIG_VERIFY_B2=1`).
+
+## 2026-12-04 note: hosted measurement run
+
+The owner authorised the hosted B2 measurement. It ran on 2026-12-04 in a fresh WSL clone
+detached at `4645c1c8744ff554715616419af06329d7f7c7a7` (`results.json` `sourceCommit`),
+following `eval/baselines/B2/README.md`, after the `TUIG_VERIFY_B2=1` pre-flight and the dry
+run. All 60 planned runs completed (`complete: true`, no incomplete cells, no discarded
+attempts) for USD 6.1363 of the USD 10 cap. The report (`comparison.md`) assesses the exit
+rule as **met** overall, for the bug-fix tasks and for the ambiguous tasks; hidden pass rates
+were 30/30 with context on and 28/30 off. Per task it is **not met** for `fix-rounding`,
+`fix-currency-format` and `ambiguous-statement-date` (small positive mean cost deltas with
+equal pass rates), where the 10% sensitivity analysis is met. The results, run records and
+report are committed byte-for-byte under `eval/baselines/B2/`. They are an early descriptive
+signal; Stage 5 repeats the ablation.

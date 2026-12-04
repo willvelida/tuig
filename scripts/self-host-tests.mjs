@@ -21,6 +21,8 @@ const WEIGHTS = {
   'checks-review.test.mjs': 4,
   'checks.test.mjs': 10,
   'cli.test.mjs': 4,
+  // Step 4.8: measured about 9 s wall on WSL.
+  'context-switch.test.mjs': 10,
   'context.test.mjs': 3,
   'contract-check-run.test.mjs': 11,
   'contract-check.test.mjs': 7,
