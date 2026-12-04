@@ -15,6 +15,15 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Python and pytest for the hidden-oracle and G2-demo pass paths (Step 5.1). The versions
+      # are the ledger-lite fixture's pinned development requirements.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pytest (fixture pins)
+        run: |
+          python -m pip install --disable-pip-version-check -r fixtures/repos/ledger-lite/requirements-dev.txt
+          python -I -c 'import pytest; print(pytest.__version__)'
       - name: Install ripgrep and bubblewrap (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -46,6 +55,8 @@ jobs:
           TUIG_REQUIRE_GITLEAKS: '1'
           # Sandbox acceptance tests must run, not skip, in CI.
           TUIG_REQUIRE_SANDBOX: '1'
+          # The hidden-oracle and G2-demo pass paths must run with pytest, not skip.
+          TUIG_REQUIRE_PYTEST: '1'
       - run: npm run docs:check
       - run: npm run fixtures:check
       - run: npm run build:binary
