@@ -324,26 +324,90 @@ function excludeSkills(
   return [...options, ...revisions, '--', ...paths, ...after, SKILLS_EXCLUDE];
 }
 
+/** The minimal environment agent Git runs with; `home` is a throwaway directory. */
+function agentGitEnv(home: string): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH,
+    HOME: home,
+    LANG: process.env.LANG ?? 'C.UTF-8',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_PAGER: 'cat',
+    PAGER: 'cat',
+    GIT_AUTHOR_NAME: 'tuig agent',
+    GIT_AUTHOR_EMAIL: 'agent@tuig.invalid',
+    GIT_COMMITTER_NAME: 'tuig agent',
+    GIT_COMMITTER_EMAIL: 'agent@tuig.invalid',
+  };
+}
+
+/** Runs `body` with the agent Git environment and a throwaway HOME, removed afterwards. */
+function withAgentGit<T>(body: (env: NodeJS.ProcessEnv) => T): T {
+  // A throwaway HOME keeps user aliases, credential helpers and global hooks out.
+  const home = mkdtempSync(join(tmpdir(), 'tuig-git-home-'));
+  try {
+    return body(agentGitEnv(home));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The worktree-relative paths an agent `git commit` with these arguments would include, as a
+ * sorted superset (Step 5.1): every path staged against HEAD (or against the empty tree on an
+ * unborn branch), plus every tracked path changed in the worktree when the commit takes `-a` or
+ * `--all`. With a pathspec, Git commits the matching paths' worktree state instead, so both lists
+ * are limited to that pathspec. Renames list both sides. Throws when the arguments are not
+ * permitted or Git cannot list the paths, so the caller fails closed.
+ */
+export function commitPaths(root: string, args: string[]): string[] {
+  const argv = gitArgv('commit', args);
+  let all = false;
+  const pathspecs: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === '--') {
+      pathspecs.push(...argv.slice(i + 1));
+      break;
+    }
+    if (arg === '-m' || arg === '--message') i++;
+    else if (arg === '-a' || arg === '--all') all = true;
+    else if (!arg.startsWith('-')) pathspecs.push(arg);
+  }
+  return withAgentGit((env) => {
+    const list = (extra: string[]): string[] => {
+      const result = runGit(
+        [
+          '-c',
+          'core.quotePath=false',
+          'diff',
+          '--name-only',
+          '-z',
+          '--no-renames',
+          '--no-ext-diff',
+          '--no-textconv',
+          '--ignore-submodules=none',
+          ...extra,
+          ...(pathspecs.length ? ['--', ...pathspecs] : []),
+        ],
+        root,
+        { env, timeoutMs: 10000 },
+      );
+      if (result.error || result.status !== 0)
+        throw new Error('Could not list the paths this commit would include.');
+      return result.stdout.split('\0').filter(Boolean);
+    };
+    const paths = new Set(list(['--cached']));
+    if (all || pathspecs.length) for (const path of list([])) paths.add(path);
+    return [...paths].sort();
+  });
+}
+
 /** Run an allow-listed Git subcommand inside the worktree with a minimal environment. */
 export function gitTool(root: string, subcommand: GitSubcommand, args: string[]): GitToolResult {
   const argv = gitArgv(subcommand, args);
   checkRealPaths(root, subcommand, argv);
-  // A throwaway HOME keeps user aliases, credential helpers and global hooks out.
-  const home = mkdtempSync(join(tmpdir(), 'tuig-git-home-'));
-  try {
-    const env: NodeJS.ProcessEnv = {
-      PATH: process.env.PATH,
-      HOME: home,
-      LANG: process.env.LANG ?? 'C.UTF-8',
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_TERMINAL_PROMPT: '0',
-      GIT_PAGER: 'cat',
-      PAGER: 'cat',
-      GIT_AUTHOR_NAME: 'tuig agent',
-      GIT_AUTHOR_EMAIL: 'agent@tuig.invalid',
-      GIT_COMMITTER_NAME: 'tuig agent',
-      GIT_COMMITTER_EMAIL: 'agent@tuig.invalid',
-    };
+  return withAgentGit((env) => {
     const result = runGit(
       [
         '-c',
@@ -363,7 +427,5 @@ export function gitTool(root: string, subcommand: GitSubcommand, args: string[])
       result.stderr +
       (result.error ? '\nProcess failed: ' + result.error.message : '');
     return { output, status: timeout ? 'timeout' : result.status === 0 ? 'ok' : 'nonzero_exit' };
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
+  });
 }

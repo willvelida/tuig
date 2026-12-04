@@ -3,7 +3,7 @@ import { appendEvent, readRun, writeArtifact, type RecordStore } from '../../eng
 import type { ToolCall, ToolDefinition } from '../adapter/types.js';
 import { readFile } from './read-file.js';
 import { edit } from './edit.js';
-import { search } from './search.js';
+import { searchTool } from './search.js';
 import { runProcess } from './run.js';
 import { executeChecks } from '../../checks/execute.js';
 import type { Check } from '../../checks/config.js';
@@ -17,7 +17,7 @@ import {
 } from './contract.js';
 import type { ReceiptLockOptions } from '../../engine/receipts.js';
 import { isProtectedTest } from '../../engine/protected-tests.js';
-import { GIT_SUBCOMMANDS, gitTool, type GitSubcommand } from './git.js';
+import { commitPaths, GIT_SUBCOMMANDS, gitTool, type GitSubcommand } from './git.js';
 import { ACTIVATE_SKILL_SCHEMA, activateSkillTool } from './skills.js';
 import {
   KNOWLEDGE_SCHEMAS,
@@ -30,7 +30,7 @@ import {
   searchKnowledge,
 } from './knowledge.js';
 import { knowledgeHash } from '../../engine/knowledge.js';
-import { resolveTarget, workspacePath } from './paths.js';
+import { protectedRule, resolveTarget, workspacePath } from './paths.js';
 import type { Sandbox } from '../../sandbox/index.js';
 import { realpathSync, readFileSync, writeFileSync } from 'node:fs';
 import {
@@ -317,8 +317,14 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
           }
           break;
         case 'search':
+          // A read, allowed in every mode. With a sandbox, ripgrep runs confined like run
+          // commands and search_knowledge (Step 5.1).
           enforce(options, facts('search'), { id: call.id, tool: 'search', cwd: '.' });
-          output = search(options.root, args.path as string, args.pattern as string);
+          output = await searchTool(options.root, args.path as string, args.pattern as string, {
+            ...(options.sandbox ? { sandbox: options.sandbox } : {}),
+            ...(options.hiddenReadPaths ? { hiddenReadPaths: options.hiddenReadPaths } : {}),
+            ...(options.signal ? { signal: options.signal } : {}),
+          });
           break;
         case 'search_knowledge': {
           // A read-only search, decided by the same policy as search (ADR 0056). With a sandbox,
@@ -464,14 +470,26 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
         }
         case 'git': {
           const subcommand = args.subcommand as GitSubcommand;
+          // A commit can carry protected-path changes made through run, which no name check
+          // saw. Every protected path it would include makes it a protected write (Step 5.1).
+          const protectedPaths =
+            subcommand === 'commit'
+              ? commitPaths(options.root, args.args as string[]).filter(
+                  (path) => protectedRule(path) !== null,
+                )
+              : [];
           enforce(
             options,
-            facts('git', { write: subcommand === 'add' || subcommand === 'commit' }),
+            facts('git', {
+              write: subcommand === 'add' || subcommand === 'commit',
+              protected: protectedPaths.length ? protectedRule(protectedPaths[0]!) : null,
+            }),
             {
               id: call.id,
               tool: 'git',
               cwd: '.',
               argv: ['git', subcommand, ...(args.args as string[])],
+              ...(protectedPaths.length ? { path: protectedPaths.join(', ') } : {}),
             },
           );
           const result = gitTool(
