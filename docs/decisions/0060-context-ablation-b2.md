@@ -200,4 +200,5 @@ were 30/30 with context on and 28/30 off. Per task it is **not met** for `fix-ro
 `fix-currency-format` and `ambiguous-statement-date` (small positive mean cost deltas with
 equal pass rates), where the 10% sensitivity analysis is met. The results, run records and
 report are committed byte-for-byte under `eval/baselines/B2/`. They are an early descriptive
-signal; Stage 5 repeats the ablation.
+signal; Stage 5 repeats the ablation. A hand-written summary is in `eval/baselines/B2/RESULTS.md`
+(not listed in `SHA256SUMS.json`); `README.md` stays unchanged.
