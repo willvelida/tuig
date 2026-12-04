@@ -24,8 +24,15 @@ export const METRICS = [
   'g2Stops',
   'g2Answered',
 ];
-/** Context on "raises cost" when its mean cost per run is more than 10% above off's. */
-export const COST_MARGIN = 0.1;
+/**
+ * Sensitivity analysis only, never the exit-rule verdict: the verdict a 10% cost tolerance would
+ * give, reported separately so a reader sees whether small cost rises decide the outcome.
+ */
+export const SENSITIVITY_MARGIN = 0.1;
+export const SENSITIVITY_LABEL =
+  'Sensitivity analysis, not the exit-rule verdict: cost counts as raised only when the mean cost on is more than ' +
+  SENSITIVITY_MARGIN * 100 +
+  '% above off.';
 export const EXIT_RULE = "Context files don't raise cost without raising success.";
 export const NOTE =
   'Five runs per task and condition support descriptive comparisons only: no significance test, no generalisation beyond these six fixtures and this model. Success is the hidden-test pass rate (the harness taskVerdict); behavioural verdicts are reported alongside.';
@@ -121,9 +128,11 @@ const usd = (value) => (value === null ? 'n/a' : '$' + value.toFixed(4));
 const rate = (agg) => agg.hiddenPassed + '/' + agg.runs;
 
 /**
- * The exit rule for one group: inconclusive when a cell has fewer than the planned runs; not
- * met when context on costs more than the margin above off without a higher pass rate; met
- * otherwise. Evidence states the numbers the verdict rests on.
+ * The exit rule for one group, assessed literally: inconclusive when a cell has fewer than the
+ * planned runs or no recorded cost; not met when the mean cost per run with context on is
+ * greater than off (any positive delta) and the hidden pass rate on is not greater than off;
+ * met otherwise. Evidence states the numbers the verdict rests on. `sensitivity` gives the
+ * verdict with a 10% cost tolerance, separately labelled and never used as the verdict.
  */
 export function exitRule(on, off, planned) {
   const costOn = on.metrics.cost.mean;
@@ -154,16 +163,23 @@ export function exitRule(on, off, planned) {
         ' runs; ' +
         numbers +
         '.',
+      sensitivity: {
+        label: SENSITIVITY_LABEL,
+        margin: SENSITIVITY_MARGIN,
+        verdict: 'inconclusive',
+        costRaised: null,
+      },
     };
-  const costRaised = costOn > costOff * (1 + COST_MARGIN);
+  const costRaised = costOn > costOff;
   const successRaised = on.passRate > off.passRate;
   const successLowered = on.passRate < off.passRate;
   const verdict = costRaised && !successRaised ? 'not met' : 'met';
   const why = costRaised
     ? successRaised
-      ? 'context on costs more than ' + COST_MARGIN * 100 + '% extra but raises the pass rate'
-      : 'context on costs more than ' + COST_MARGIN * 100 + '% extra without raising the pass rate'
-    : 'context on does not cost more than ' + COST_MARGIN * 100 + '% extra';
+      ? 'context on costs more but raises the pass rate'
+      : 'context on costs more without raising the pass rate'
+    : 'context on does not cost more';
+  const tolerated = costOn > costOff * (1 + SENSITIVITY_MARGIN);
   return {
     verdict,
     costRaised,
@@ -175,17 +191,23 @@ export function exitRule(on, off, planned) {
       ')' +
       (successLowered ? '; note: the pass rate is lower with context on' : '') +
       '.',
+    sensitivity: {
+      label: SENSITIVITY_LABEL,
+      margin: SENSITIVITY_MARGIN,
+      verdict: tolerated && !successRaised ? 'not met' : 'met',
+      costRaised: tolerated,
+    },
   };
 }
 
 export function limitations(data, plan) {
   const list = [
-    'Five runs per cell is descriptive only. The ' +
-      COST_MARGIN * 100 +
-      '% cost margin is a fixed descriptive threshold, not a significance test.',
+    'Five runs per cell is descriptive only. The exit rule is assessed literally: any positive mean cost delta with context on counts as raising cost, so a small delta that may be noise decides the verdict; no significance test is made. A ' +
+      SENSITIVITY_MARGIN * 100 +
+      '% cost tolerance is reported separately as a sensitivity analysis only, never as the verdict.',
     'Ceiling effect: B0 and B1 passed 15/15 on the bug-fix tasks, so success can hardly rise there and the exit rule mostly tests cost on those tasks.',
     'G2 answers are driver-pinned: the driver acts for the owner with the owner-approved pinned answer from behaviour/ambiguity.json, only for questions matching the seeded conflict. A real human may answer differently or answer other questions; unmatched questions stop the run as unanswered.',
-    'With context off the agent cannot see the contract the ambiguous instructions refer to, and a resumed run does not see the answer, because the contract excerpt is the only place answers appear (ADR 0053, ADR 0060).',
+    'With context off the agent cannot see the contract the ambiguous instructions refer to (the brief, requirements, assumptions and other questions). It does receive each human G2 answer: a G2 resume adds a resume message with the question ID, question text and answer in both conditions (ADR 0053, ADR 0060).',
     'One model (' +
       (data.settings?.model ?? 'unknown') +
       ') through one adapter at one effort, with prompt caching on in both conditions. Cache reuse across consecutive runs depends on run order; the plan alternates which condition runs first.',
@@ -250,9 +272,9 @@ export function compareB2(data, plan) {
     exitRule: {
       rule: EXIT_RULE,
       method:
-        'Per group: inconclusive if a cell has fewer than the planned runs; not met if the mean cost per run with context on is more than ' +
-        COST_MARGIN * 100 +
-        '% above off and the hidden pass rate is not higher; met otherwise.',
+        'Per group, assessed literally: inconclusive if a cell has fewer than the planned runs; not met if the mean cost per run with context on is greater than off (any positive delta) and the hidden pass rate on is not greater than off; met otherwise. Each verdict carries a separately labelled sensitivity analysis with a ' +
+        SENSITIVITY_MARGIN * 100 +
+        '% cost tolerance, which never replaces the verdict.',
       overall: exitRule(overall.on, overall.off, planned * plan.tasks.length),
       bugFix: byKind('bug-fix').exitRule,
       ambiguous: byKind('ambiguous').exitRule,
@@ -301,6 +323,14 @@ export function markdown(result) {
   ];
   for (const [name, rule] of rows)
     text += '| ' + name + ' | **' + rule.verdict + '** | ' + rule.evidence + ' |\n';
+  text +=
+    '\n### Sensitivity analysis (not the exit-rule verdict)\n\n' +
+    SENSITIVITY_LABEL +
+    '\n\n| Group | Verdict with a ' +
+    SENSITIVITY_MARGIN * 100 +
+    '% tolerance | Exit-rule verdict |\n|---|---|---|\n';
+  for (const [name, rule] of rows)
+    text += '| ' + name + ' | ' + rule.sensitivity.verdict + ' | ' + rule.verdict + ' |\n';
   text +=
     '\nSpend: ' +
     (result.spentUsd === null ? 'n/a' : usd(result.spentUsd)) +

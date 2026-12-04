@@ -1,7 +1,8 @@
 # Context ablation (B2): the context switch, driver and report
 
 - Status: Accepted (owner willvelida decided D7, D8, the G2 policy and the switch scope on
-  2026-12-04; the details below are the implementation's, for owner review before the hosted runs)
+  2026-12-04, and on review the common G2 answer channel and the literal exit-rule assessment;
+  the details below are the implementation's, for owner review before the hosted runs)
 - Date: 2026-12-04
 - Follows: ADR 0044 (B1 measurement), ADR 0052 and 0053 (G2 and resume), ADR 0055 (skills),
   ADR 0056 (knowledge base), ADR 0057 and 0058 (ambiguous fixtures and the G2 demo), ADR 0059
@@ -31,10 +32,37 @@ model's view while every gate stays on.
 - An explicit setting is recorded as `context` in `run_start` and `summary.json` (an additive
   field in `schemas/summary.schema.json`). Unset is not recorded.
 - `run --resume` keeps the setting the stopped run recorded, so a task attempt never changes
-  condition half way, even if the configuration changed.
-- Consequence to note: the excerpt is the only place a human's G2 answer reaches the agent
-  (ADR 0053). With context off, a resumed run does not see the answer. This follows the switch's
-  definition and is reported as a limitation of the off condition.
+  condition half way, even if the configuration changed. A stopped run that recorded no setting
+  ran with the default (on), so it resumes on; a resume never consults the current
+  configuration's `context`.
+
+## Decision: a common answer channel for G2 answers (owner decision)
+
+- Before this decision the contract excerpt was the only place a human's G2 answer reached the
+  agent (ADR 0053), so with context off a resumed run never saw the answer. The owner decided to
+  deliver each answer through a channel common to both conditions.
+- A G2 resume adds a **resume message**: a new user turn appended after the stop turn's tool
+  results (and the "not run" results of skipped calls). Its content is
+  `untrusted('human:answers', …)` with the line `Human answers since the stop:` and, for each
+  question the stop raised, `<OQ-id>: <question text>` and `Answer: <answer text>`, nothing else
+  (each text bounded to 4000 characters, the schema's answer bound). Like every conversation
+  message it is also wrapped as `conversation:data` when the request is assembled.
+- The answers come from the run worktree's contract after `g2Problems` has verified every raised
+  question is answered with a valid receipt (ADR 0051, ADR 0053), and are redacted like the
+  record.
+- Prefix stability: the system prefix, tools and task message are untouched; history stays
+  append-only, so Anthropic's signed thinking blocks are preserved byte for byte and the message
+  merges into the tool results' user turn after the `tool_result` blocks. No adapter change.
+- Replay: the answers are recorded in `run_start.resume.answers`. `runs replay` replays the
+  recorded requests as before; a later resume of the resumed run rebuilds the message from that
+  field at the same position, so chained resumes stay byte-identical. Records without the field
+  (earlier runs) rebuild exactly as before.
+- Context off still withholds the excerpt (brief, requirements, assumptions and other questions),
+  the skill metadata with `activate_skill`, and the knowledge tools. Context on still shows the
+  answer in the excerpt and also gets the same resume message.
+- Default runs: the message is added on every G2 resume, whether or not `context` is set. No
+  existing test expectation or committed replay record changed (no committed record is a G2
+  resume, and replay uses recorded requests), so it is not gated on the setting.
 
 ## Decision: the B2 driver (`scripts/measure-stage4-b2.mjs`)
 
@@ -82,6 +110,23 @@ model's view while every gate stays on.
   complete measurement. An infrastructure failure (`ERROR`, `CANCELLED` or an
   `infrastructure_error` verdict) stops the measurement; on resume that attempt is kept as
   discarded evidence (its spend counts) and rerun.
+- **Resume keeps one implementation revision.** `--resume-partial` refuses when the current
+  `HEAD` differs from the partial results' `sourceCommit` (or the settings differ), with a
+  next action: resume from a clean clone at that commit. A resumed measurement keeps its
+  original `sourceCommit`, `node`, `versions` and `answerSource`, and appends each resume's Node
+  version, tool versions, cap and completed-run count to `resumes`.
+- **Spend on throws.** Before each run the driver saves an `inProgress` marker in
+  `results.partial.json` (entry, per-run budget, workspace and run IDs as they become known),
+  updated before every hosted subprocess. If the attempt throws (a resume envelope without an
+  ID, an unparseable envelope after a subprocess timeout, a malformed worktree contract, a
+  matched question without a pinned answer, or anything else), the driver records an
+  `infrastructureFailure` attempt in `discardedAttempts` with the attempt's spend, saves the
+  partial results and rethrows. The spend is the cumulative total of the latest segment (a
+  resumed segment carries the totals of the runs it resumed) from its summary or `run_end`;
+  when that cannot be read the whole per-run budget is charged, and nothing is charged when no
+  hosted subprocess had started. On `--resume-partial` an entry still marked in progress (the
+  driver died) is charged the same way before planning continues, so the cap gate always
+  counts it.
 - **Credentials.** Only the variable named by `apiKeyEnv` (`CLAUDE_ACCESS_TOKEN`), read from the
   environment of the hosted `run` and `run --resume` subprocesses. It is removed from the
   environment of `contract answer` and `runs replay`, never put in argv, files or logs; run
@@ -105,15 +150,21 @@ model's view while every gate stays on.
   cache reads and writes, requests, tool calls, repairs, wall time, latency and G2 stops and
   answers, plus per-repetition paired cost deltas.
 - **Exit rule** ("context files don't raise cost without raising success"), per task, per task
-  kind and overall: **inconclusive** when a cell has fewer than the planned runs; **not met**
-  when the mean cost per run with context on is more than 10% above off and the hidden pass
-  rate is not higher; **met** otherwise. Each verdict states its numbers. The 10% margin is a
-  fixed descriptive threshold, not a significance test. Success is the hidden pass rate;
-  behavioural verdicts are shown alongside.
-- An "Honest null result" section and a "Limitations" section: five runs per cell, the B1
-  ceiling, incomplete cells after a stop, driver-pinned answers, the off condition's invisible
-  contract and answers, one model with caching and run-order effects, the heuristic oracle, the
-  shared files in both conditions and the missing independent oracle re-run.
+  kind and overall, assessed literally: **inconclusive** when a cell has fewer than the planned
+  runs; **not met** when the mean cost per run with context on is greater than off (any
+  positive delta) and the hidden pass rate on is not greater than off; **met** otherwise. Each
+  verdict states its numbers. Five runs per cell are descriptive; no significance test is made.
+  Success is the hidden pass rate; behavioural verdicts are shown alongside.
+- **Sensitivity analysis.** Each verdict also carries, separately labelled as not the exit-rule
+  verdict, the verdict a 10% cost tolerance would give (cost counts as raised only when on is
+  more than 10% above off). It shows whether a small cost rise decides the outcome and never
+  replaces the verdict.
+- An "Honest null result" section and a "Limitations" section: five runs per cell and the
+  literal rule, the B1 ceiling, incomplete cells after a stop, driver-pinned answers, the off
+  condition's invisible contract (off agents cannot see the brief or the requirements, but they
+  do receive the human answers through the resume message), one model with caching and
+  run-order effects, the heuristic oracle, the shared files in both conditions and the missing
+  independent oracle re-run.
 - It never writes B0 or B1, never overwrites a comparison and refuses replay evidence unless
   `--allow-replay` (tests only). Part A commits no B2 results and no report; only the plan and
   `README.md`.
@@ -124,6 +175,8 @@ model's view while every gate stays on.
   commits the results and report.
 - The cap may stop the plan before 60 runs; the ordering keeps the completed cells balanced and
   the report marks the rest inconclusive.
-- Tests: `test/context-switch.test.mjs` (the switch), `test/b2-measurement.test.mjs` (plan,
-  fixture, arguments, cap, G2 matching, report, B0 and B1 hashes, and the opt-in replay run with
-  `TUIG_VERIFY_B2=1`).
+- Tests: `test/context-switch.test.mjs` (the switch, the resume message in both conditions and
+  the resumed default), `test/prompt-caching.test.mjs` (the resume message on Anthropic),
+  `test/b2-measurement.test.mjs` (plan, fixture, arguments, cap, resume revision check, spend on
+  throws and in-progress charging, G2 matching, report and the literal exit rule with its
+  sensitivity analysis, B0 and B1 hashes, and the opt-in replay run with `TUIG_VERIFY_B2=1`).

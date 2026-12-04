@@ -11,8 +11,10 @@ Do the Stage 4 context files raise cost without raising success? The exit rule i
 "context files don't raise cost without raising success". The report
 (`scripts/report-stage4-b2.mjs`) assesses it per task, per task kind and overall as
 **met**, **not met** or **inconclusive**, with the evidence, and allows an honest null
-result. Context on "raises cost" when its mean cost per run is more than 10% above off;
-success is the hidden-test pass rate. Five runs per cell are descriptive only.
+result. Context on "raises cost" when its mean cost per run is greater than off's (any
+positive delta, assessed literally); success is the hidden-test pass rate. A 10% cost
+tolerance is reported only as a separately labelled sensitivity analysis. Five runs per cell
+are descriptive only.
 
 ## Plan
 
@@ -37,7 +39,9 @@ the driver refuses to run if it differs).
 - G2: when an ambiguous run stops `AWAITING_HUMAN`, the driver acts for the owner. Questions
   that match the seeded conflict get the owner-approved pinned answer from that task's
   `behaviour/ambiguity.json` through `tuig contract answer --run <id> <OQ> "<text>"` with
-  `TUIG_HUMAN_CI=1` (a receipt is recorded), then `tuig run --resume <id>`. Any unmatched
+  `TUIG_HUMAN_CI=1` (a receipt is recorded), then `tuig run --resume <id>`. The resumed run
+  receives the answers through a resume message (question ID, question text and answer) in
+  both conditions; with context off the excerpt stays withheld (ADR 0060). Any unmatched
   question stops the run as `unanswered`; at most three G2 rounds. Each result records the
   answer source.
 - Measurements per run: hidden `taskVerdict`, terminal state, cost, input, output,
@@ -123,5 +127,9 @@ node scripts/measure-stage4-b2.mjs --hosted --max-usd 10 --resume-partial
 
 It keeps the recorded runs, counts their spend against the same total cap, reruns only the
 missing plan entries (an infrastructure-failed attempt is kept as discarded evidence, its
-spend counted, and rerun), and refuses to resume a complete measurement. The report can also
-run on stopped results; it marks incomplete cells inconclusive.
+spend counted, and rerun), and refuses to resume a complete measurement. It also refuses
+unless `HEAD` is the commit the partial results were measured at (`sourceCommit`): resume in
+the same clone at that commit. If an attempt throws, or the driver dies during one, its spend
+is still charged: from the latest run record's totals, or the whole per-run budget when they
+cannot be read (see `discardedAttempts` and ADR 0060). The report can also run on stopped
+results; it marks incomplete cells inconclusive.

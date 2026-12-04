@@ -396,7 +396,7 @@ function command(argv, cwd, timeout = 60000) {
 const git = (args, cwd) => command(['git', '-c', 'core.hooksPath=/dev/null', ...args], cwd);
 
 /** The real CLI (dist/main.js); env never carries the credential unless `credential` is set. */
-export function tuig(repo, args, { credentialEnv, credential = false, extra = {}, timeout }) {
+export function tuigCli(repo, args, { credentialEnv, credential = false, extra = {}, timeout }) {
   const env = { ...process.env, TUIG_OUTPUT: 'json', ...extra };
   if (!credential && credentialEnv) delete env[credentialEnv];
   const result = spawnSync(process.execPath, [join(ROOT, 'dist/main.js'), ...args], {
@@ -480,8 +480,15 @@ function prepare(e, root, scratch, entry, settings, budgetCost, replayFile) {
 }
 
 /** Runs one plan entry: the run, any driver-pinned G2 answers and resumes, and measurements. */
-async function runEntry(e, context) {
+export async function runEntry(e, context) {
   const { root, scratch, entry, settings, budgetCost, hosted, directory } = context;
+  // Test seams: the real CLI and fixture preparation unless a test supplies its own.
+  const tuig = context.tuig ?? tuigCli;
+  const prepareFixture = context.prepare ?? prepare;
+  // The in-progress marker (finding: spend lost on throws): what is known so far is persisted
+  // before each hosted subprocess, so an attempt that throws or dies can still be charged.
+  const progress = context.progress ?? { runIds: [] };
+  const persist = context.persist ?? (() => {});
   const started = performance.now();
   const replayFile = hosted ? undefined : join(scratch, entry.id + '-responses.jsonl');
   if (replayFile)
@@ -491,7 +498,8 @@ async function runEntry(e, context) {
         .map((r) => JSON.stringify(r))
         .join('\n') + '\n',
     );
-  const workspace = prepare(e, root, scratch, entry, settings, budgetCost, replayFile);
+  const workspace = prepareFixture(e, root, scratch, entry, settings, budgetCost, replayFile);
+  progress.workspace = relative(root, workspace);
   const cli = { credentialEnv: settings.apiKeyEnv };
   const runTimeout = (hosted ? 3900 : 600) * 1000;
   const taskDir = join(root, 'fixtures/tasks', entry.task);
@@ -499,6 +507,8 @@ async function runEntry(e, context) {
   const segments = [];
   const rounds = [];
   let outcome = 'none';
+  progress.started = true;
+  persist();
   let envelope = tuig(workspace, ['run', entry.task], {
     ...cli,
     credential: hosted,
@@ -506,6 +516,8 @@ async function runEntry(e, context) {
   });
   if (!envelope.data?.id) throw Error(entry.id + ': run failed before a record was made.');
   segments.push(envelope.data.id);
+  progress.runIds = [...segments];
+  persist();
   while (envelope.data.state === 'AWAITING_HUMAN') {
     const id = envelope.data.id;
     const questions = envelope.data.awaitingHuman?.questions ?? [];
@@ -545,6 +557,7 @@ async function runEntry(e, context) {
       break;
     }
     outcome = 'answered';
+    persist();
     envelope = tuig(workspace, ['run', '--resume', id], {
       ...cli,
       credential: hosted,
@@ -552,6 +565,8 @@ async function runEntry(e, context) {
     });
     if (!envelope.data?.id) throw Error(entry.id + ': resume failed before a record was made.');
     segments.push(envelope.data.id);
+    progress.runIds = [...segments];
+    persist();
   }
   if (outcome === 'none' && envelope.data.state === 'AWAITING_HUMAN') outcome = 'unanswered';
   // Every segment must replay offline from its record.
@@ -638,6 +653,147 @@ async function runEntry(e, context) {
   };
 }
 
+/**
+ * The spend of an attempt that did not return a result: it threw, or the driver died while it
+ * was in progress. Before any hosted subprocess started it is zero. Otherwise it is the cumulative
+ * total of the latest segment in the workspace (a resumed segment carries the totals of the runs
+ * it resumed), read from its summary or run_end; when that cannot be read, for example after a
+ * timeout killed the run before run_end, the whole per-run budget is charged.
+ */
+export function recoveredSpend(e, root, progress) {
+  const budget = { cost: progress.budgetCost, costSource: 'budget' };
+  if (!progress.started) return { cost: 0, costSource: 'not-started', runIds: [] };
+  const workspace = progress.workspace ? resolve(root, progress.workspace) : null;
+  const runs = workspace && join(workspace, '.tuig/runs');
+  if (!runs || !existsSync(runs)) return { ...budget, runIds: [] };
+  const ids = readdirSync(runs, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !d.name.startsWith('replay-'))
+    .map((d) => d.name)
+    .sort();
+  if (!ids.length) return { ...budget, runIds: [] };
+  const latest = [];
+  for (const id of ids) {
+    let run;
+    try {
+      run = e.readRun(e.existingRecord(workspace, id));
+    } catch {
+      return { ...budget, runIds: ids };
+    }
+    // A segment that was resumed is superseded by its successor's cumulative totals.
+    if (run.summary?.resumedAs) continue;
+    const end = [...run.events].reverse().find((ev) => ev.type === 'run_end');
+    const cost = run.summary?.totals?.cost ?? end?.data.totals?.cost;
+    if (!Number.isFinite(cost) || cost < 0) return { ...budget, runIds: ids };
+    latest.push(cost);
+  }
+  if (!latest.length) return { ...budget, runIds: ids };
+  return { cost: Math.max(...latest), costSource: 'records', runIds: ids };
+}
+
+/** The discarded evidence for an attempt that did not return a result; its spend counts. */
+export function interruptedAttempt(e, root, progress, reason) {
+  const spend = recoveredSpend(e, root, progress);
+  return {
+    id: progress.id,
+    index: progress.index,
+    task: progress.task,
+    type: progress.type,
+    condition: progress.condition,
+    repetition: progress.repetition,
+    runIds: spend.runIds.length ? spend.runIds : (progress.runIds ?? []),
+    state: null,
+    reason,
+    cost: spend.cost,
+    costSource: spend.costSource,
+    budgetCost: progress.budgetCost,
+    interrupted: true,
+    infrastructureFailure: true,
+  };
+}
+
+/**
+ * Runs one entry with an in-progress marker. `ledger` holds the measurement context, the
+ * discarded attempts and `save`, which writes results.partial.json. On any throw the attempt's
+ * spend is recorded as discarded evidence and saved before the error is rethrown.
+ */
+export async function attemptEntry(e, run, ledger, runner = runEntry) {
+  const { entry, root, budgetCost } = run;
+  const progress = {
+    id: entry.id,
+    index: entry.index,
+    task: entry.task,
+    type: entry.type,
+    condition: entry.condition,
+    repetition: entry.repetition,
+    budgetCost,
+    started: false,
+    workspace: null,
+    runIds: [],
+  };
+  ledger.context.inProgress = progress;
+  ledger.save();
+  let result;
+  try {
+    result = await runner(e, { ...run, progress, persist: ledger.save });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    ledger.discarded.push(interruptedAttempt(e, root, progress, message));
+    ledger.context.inProgress = null;
+    ledger.context.stopped = {
+      reason: 'infrastructure',
+      at: entry.id,
+      state: null,
+      error: message,
+    };
+    ledger.save();
+    throw error;
+  }
+  ledger.context.inProgress = null;
+  return result;
+}
+
+/**
+ * An entry still marked in progress in partial results (the driver died during it) is charged
+ * like a throw before planning continues.
+ */
+export function chargeInProgress(e, root, previous) {
+  if (!previous?.inProgress) return null;
+  return interruptedAttempt(
+    e,
+    root,
+    previous.inProgress,
+    'The driver stopped while this attempt was in progress.',
+  );
+}
+
+/**
+ * --resume-partial continues only the measurement it started: the same settings and the same
+ * implementation revision (sourceCommit), so one measurement never mixes revisions.
+ */
+export function resumeCheck(previous, settings, head) {
+  if (!previous) return;
+  if (JSON.stringify(previous.settings) !== JSON.stringify(settings))
+    throw Error('Settings differ from the partial results; refusing to mix measurements.');
+  if (previous.sourceCommit !== head)
+    throw Object.assign(
+      Error(
+        'The partial B2 results were measured at commit ' +
+          previous.sourceCommit +
+          ' but HEAD is ' +
+          head +
+          '; refusing to mix implementation revisions in one measurement.',
+      ),
+      {
+        next_action:
+          'Resume from a clean clone checked out at ' +
+          previous.sourceCommit +
+          ' (git checkout --detach ' +
+          previous.sourceCommit +
+          ', npm run build), then rerun with --resume-partial; or ask the owner how to treat the partial results.',
+      },
+    );
+}
+
 /** Cells (task x condition) with fewer than the planned runs. */
 export function incompleteCells(plan, results) {
   const cells = [];
@@ -679,8 +835,8 @@ export async function measure(args = process.argv.slice(2), root = ROOT) {
       throw Error('eval/baselines/B2/plan.json is missing or differs from the reviewed plan.');
   } else if (existsSync(directory)) throw Error('Replay destination exists; choose a fresh --out.');
   const previous = hosted ? guardDestination(directory, options.resumePartial) : null;
-  if (previous && JSON.stringify(previous.settings) !== JSON.stringify(settings))
-    throw Error('Settings differ from the partial results; refusing to mix measurements.');
+  const head = git(['rev-parse', 'HEAD'], root);
+  resumeCheck(previous, settings, head);
   const versions = {
     python: command(['python', '--version'], root),
     pytest: command(['python', '-I', '-m', 'pytest', '--version'], root),
@@ -711,21 +867,31 @@ export async function measure(args = process.argv.slice(2), root = ROOT) {
     ...(previous?.results ?? []).filter((r) => r.infrastructureFailure),
   ];
   const maxUsd = hosted ? options.maxUsd : Infinity;
+  // A resumed measurement keeps its original metadata; each resume is recorded beside it.
   const context = {
     schema_version: 1,
     baseline: 'B2',
     mode: options.mode,
     isModelBaseline: hosted,
-    sourceCommit: git(['rev-parse', 'HEAD'], root),
-    node: process.version,
-    versions,
+    sourceCommit: previous?.sourceCommit ?? head,
+    node: previous?.node ?? process.version,
+    versions: previous?.versions ?? versions,
     settings,
     maxUsd: hosted ? maxUsd : null,
-    answerSource: ANSWER_SOURCE,
+    answerSource: previous?.answerSource ?? ANSWER_SOURCE,
+    ...(previous
+      ? {
+          resumes: [
+            ...(previous.resumes ?? []),
+            { node: process.version, versions, maxUsd, completedRuns: results.length },
+          ],
+        }
+      : {}),
     complete: false,
     stopped: null,
     spentUsd: 0,
     incompleteCells: [],
+    inProgress: null,
     results,
     discardedAttempts: discarded,
   };
@@ -736,6 +902,13 @@ export async function measure(args = process.argv.slice(2), root = ROOT) {
     context.incompleteCells = incompleteCells(plan, results);
     write(join(evidence, name), context);
   };
+  // An attempt the driver died during is charged (and kept as discarded) before planning.
+  const charged = chargeInProgress(e, root, previous);
+  if (charged) {
+    discarded.push(charged);
+    save('results.partial.json');
+  }
+  const ledger = { context, discarded, save: () => save('results.partial.json') };
   const done = new Set(results.map((r) => r.id));
   for (const entry of plan.runs) {
     if (done.has(entry.id)) continue;
@@ -765,15 +938,11 @@ export async function measure(args = process.argv.slice(2), root = ROOT) {
       break;
     }
     const budgetCost = hosted ? Math.min(MAX_CAP_USD, gate.remaining) : MAX_CAP_USD;
-    const result = await runEntry(e, {
-      root,
-      scratch,
-      entry,
-      settings,
-      budgetCost,
-      hosted,
-      directory: evidence,
-    });
+    const result = await attemptEntry(
+      e,
+      { root, scratch, entry, settings, budgetCost, hosted, directory: evidence },
+      ledger,
+    );
     (result.infrastructureFailure ? discarded : results).push(result);
     save('results.partial.json');
     console.log(
@@ -838,6 +1007,7 @@ if (
     await measure();
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
+    if (error?.next_action) console.error('Next action: ' + error.next_action);
     process.exitCode = 1;
   }
 }
