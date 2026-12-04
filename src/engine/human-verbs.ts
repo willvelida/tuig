@@ -27,6 +27,7 @@ import {
   questionContent,
   requirementContent,
   requirementHash,
+  retryWindowsBusy,
   sameRepository,
   stageReceipts,
   withReceiptLock,
@@ -361,7 +362,8 @@ export function replaceFile(dir: string, name: string, text: string | Uint8Array
   const temp = join(dir, '.' + name + '.' + randomUUID() + '.tmp');
   try {
     writeFileSync(temp, text, { flag: 'wx' });
-    renameSync(temp, join(dir, name));
+    // On Windows a concurrent reader can briefly block the replacement (windowsBusy).
+    retryWindowsBusy(() => renameSync(temp, join(dir, name)));
   } catch {
     rmSync(temp, { force: true });
     throw codedError(
