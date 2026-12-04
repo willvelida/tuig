@@ -1,0 +1,1 @@
+{"message":"Edit restored: new lint errors.","diagnostics":[{"tool":"fixture lint","file":"/home/willv/tuig-b2/.tuig/temp/stage4/b2-workspaces/fix-rounding-off-4-cvHQ3O/.tuig/temp/worktrees/5f614c3a-bc1c-49bc-b609-31ce924e5df1/ledger_lite/rounding.py","line":9,"col":12,"rule":"F821","severity":"error","message":"Undefined name `_quantize_half_even`"}]}

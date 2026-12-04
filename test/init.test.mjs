@@ -78,7 +78,7 @@ test('init twice is byte and mtime idempotent; lock hashes match generated files
   assert.deepEqual(snapshot(f.repo), before);
   const lock = JSON.parse(readFileSync(join(f.repo, '.tuig/template.lock.json'), 'utf8'));
   for (const [p, value] of Object.entries(lock.files)) {
-    assert.equal(value.templateVersion, 1);
+    assert.equal(value.templateVersion, 2);
     assert.equal(
       value.sha256,
       createHash('sha256')

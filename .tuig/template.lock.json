@@ -8,6 +8,18 @@
     ".tuig/checks.json": {
       "templateVersion": 1,
       "sha256": "61e0807acb7fd0b06b17ec29f2da1ba0f215ca1838eb3d87f17906ec56f96826"
+    },
+    ".agents/skills/tuig-plan/SKILL.md": {
+      "templateVersion": 2,
+      "sha256": "cb4f0175129357b5b0145b6d8539d57824161ec5b6e26101276bca629b3f170b"
+    },
+    ".agents/skills/tuig-research/SKILL.md": {
+      "templateVersion": 2,
+      "sha256": "57f45fa183622f668bafcfa2f34e7a69efbba40595998316d087bec2aca29a44"
+    },
+    ".agents/skills/tuig-validate/SKILL.md": {
+      "templateVersion": 2,
+      "sha256": "bf8d81faa1d77565e11f7d955854b5272fdd0224943b12666ac794405018fa24"
     }
   }
 }

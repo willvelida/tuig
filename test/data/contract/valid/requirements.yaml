@@ -1,0 +1,21 @@
+schema_version: 1
+requirements:
+  - id: REQ-001
+    title: Monthly CSV export
+    statement: WHEN a user requests a month THE SYSTEM SHALL return that month's invoices as CSV.
+    status: accepted
+    source: brief.md
+    as_of: 2026-12-01
+    author: human:owner
+    confidence: high
+    decisions:
+      - .tuig/decisions/0001-csv-dialect.md
+  - id: REQ-002
+    title: Empty months
+    statement: WHEN a month has no invoices THE SYSTEM SHALL return a header-only CSV.
+    status: proposed
+    source: agent discovery of src/export.ts
+    as_of: 2026-12-01
+    author: agent:tuig
+    confidence: medium
+    rationale: The current handler throws on empty input.

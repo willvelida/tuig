@@ -1,0 +1,20 @@
+{
+  "id": "feature-requirement-lowercase-ears",
+  "description": "EARS keywords must be upper case.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": "WHEN a user requests a month THE SYSTEM SHALL return",
+      "replace": "When a user requests a month the system shall return"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "ears_required",
+      "file": "requirements.yaml",
+      "id": "REQ-001"
+    }
+  ]
+}

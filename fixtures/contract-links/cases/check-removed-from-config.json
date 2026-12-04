@@ -1,0 +1,21 @@
+{
+  "id": "check-removed-from-config",
+  "description": "The check a criterion names is removed from .tuig/checks.json.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/checks.json",
+      "search": ",\n    { \"name\": \"lint\", \"argv\": [\"npm\", \"run\", \"lint\"], \"timeoutSec\": 60 }",
+      "replace": ""
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_check",
+      "file": "acceptance.json",
+      "id": "AC-002",
+      "ref": "lint"
+    }
+  ]
+}

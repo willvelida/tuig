@@ -1,0 +1,18 @@
+schema_version: 1
+requirements:
+  - id: REQ-001
+    title: Monthly CSV export
+    statement: THE SYSTEM SHALL export CSV.
+    status: proposed
+    source: brief.md
+    as_of: 2026-12-01
+    author: human:owner
+    confidence: high
+  - id: REQ-001
+    title: Monthly CSV export again
+    statement: THE SYSTEM SHALL export CSV.
+    status: proposed
+    source: brief.md
+    as_of: 2026-12-01
+    author: human:owner
+    confidence: high

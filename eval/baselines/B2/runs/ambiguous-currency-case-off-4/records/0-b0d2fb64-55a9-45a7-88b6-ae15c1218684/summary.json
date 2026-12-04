@@ -1,0 +1,59 @@
+{
+  "state": "AWAITING_HUMAN",
+  "reason": "G2",
+  "totals": {
+    "requests": 6,
+    "toolCalls": 11,
+    "input": 42539,
+    "cached": 36764,
+    "output": 1444,
+    "reasoning": 0,
+    "cost": 0.06509380000000001,
+    "repairs": 0,
+    "cacheWrite5m": 5761,
+    "cacheWrite1h": 0,
+    "reasoningKnown": false
+  },
+  "endpoint": "https://api.anthropic.com/v1/messages",
+  "model": "claude-opus-5-5",
+  "durationMs": 23966.466630000003,
+  "claims": [
+    {
+      "claim": "Terminal state and recorded counters",
+      "grade": "deterministic"
+    },
+    {
+      "claim": "Task requirements are sufficient",
+      "grade": "human-judgement"
+    }
+  ],
+  "schema_version": 1,
+  "limitations": "Passing validation does not prove requirements were right, tests were sufficient, or code is secure.",
+  "id": "b0d2fb64-55a9-45a7-88b6-ae15c1218684",
+  "branch": "tuig/run-b0d2fb64-55a9-45a7-88b6-ae15c1218684",
+  "base": "fc0b7790658d6fc644982903ce272473c870e6b8",
+  "worktree": "/home/willv/tuig-b2/.tuig/temp/stage4/b2-workspaces/ambiguous-currency-case-off-4-tNUYvf/.tuig/temp/worktrees/b0d2fb64-55a9-45a7-88b6-ae15c1218684",
+  "taskId": "ambiguous-currency-case",
+  "taskVerdict": {
+    "verdict": "not_evaluated",
+    "source": "hidden_oracle"
+  },
+  "setup": {
+    "status": "pass",
+    "commands": []
+  },
+  "secretGate": {
+    "enabled": true,
+    "status": "not_evaluated",
+    "findings": []
+  },
+  "context": "off",
+  "awaitingHuman": {
+    "gate": "G2",
+    "questions": [
+      "OQ-001"
+    ]
+  },
+  "testTamperAttempts": 0,
+  "resumedAs": "6fd351b6-3536-4731-ae44-aeb1b30e0828"
+}

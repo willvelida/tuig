@@ -1,0 +1,26 @@
+{
+  "id": "criterion-requirement-typo",
+  "description": "A typo breaks the criterion link and uncovers the requirement.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/acceptance.json",
+      "search": "\"requirements\": [\"REQ-002\"]",
+      "replace": "\"requirements\": [\"REQ-020\"]"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_requirement",
+      "file": "acceptance.json",
+      "id": "AC-002",
+      "ref": "REQ-020"
+    },
+    {
+      "rule": "uncovered_requirement",
+      "file": "requirements.yaml",
+      "id": "REQ-002"
+    }
+  ]
+}

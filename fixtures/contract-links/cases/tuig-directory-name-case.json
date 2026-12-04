@@ -1,0 +1,24 @@
+{
+  "id": "tuig-directory-name-case",
+  "description": ".tuig is named with different letter case; neither the contract nor .tuig/checks.json loads on any platform.",
+  "mutations": [
+    {
+      "op": "rename",
+      "file": ".tuig",
+      "to": ".TUIG"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "checks_invalid",
+      "file": ".tuig/checks.json",
+      "message": "must be named exactly .tuig/checks.json (names are case-sensitive)"
+    },
+    {
+      "rule": "contract_invalid",
+      "file": ".tuig",
+      "message": "must be named exactly .tuig (names are case-sensitive)"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "receipt-store-unreadable",
+  "description": "The user receipt state cannot be read, so no acceptance can be verified.",
+  "receipts": { "problem": true },
+  "mutations": [],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "unreceipted_acceptance",
+      "file": "requirements.yaml",
+      "id": "REQ-001",
+      "message": "accepted requirement cannot be verified: the user receipt state is unreadable or invalid; a human must review it and run tuig contract accept REQ-001"
+    },
+    {
+      "rule": "unreceipted_acceptance",
+      "file": "requirements.yaml",
+      "id": "REQ-002",
+      "message": "accepted requirement cannot be verified: the user receipt state is unreadable or invalid; a human must review it and run tuig contract accept REQ-002"
+    }
+  ]
+}

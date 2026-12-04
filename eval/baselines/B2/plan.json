@@ -1,0 +1,505 @@
+{
+  "schema_version": 1,
+  "baseline": "B2",
+  "fixtureVersion": "ledger-lite-v1",
+  "tasks": [
+    "fix-rounding",
+    "ambiguous-split-rounding",
+    "fix-minor-units",
+    "ambiguous-currency-case",
+    "fix-currency-format",
+    "ambiguous-statement-date"
+  ],
+  "conditions": [
+    "on",
+    "off"
+  ],
+  "repetitions": 5,
+  "totalRuns": 60,
+  "model": "claude-opus-5-5",
+  "adapter": "anthropic",
+  "promptCaching": true,
+  "order": "Round-robin by repetition; each task runs on and off back to back; the first condition alternates by task and repetition.",
+  "runs": [
+    {
+      "index": 0,
+      "id": "fix-rounding-on-1",
+      "repetition": 1,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 1,
+      "id": "fix-rounding-off-1",
+      "repetition": 1,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 2,
+      "id": "ambiguous-split-rounding-off-1",
+      "repetition": 1,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 3,
+      "id": "ambiguous-split-rounding-on-1",
+      "repetition": 1,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 4,
+      "id": "fix-minor-units-on-1",
+      "repetition": 1,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 5,
+      "id": "fix-minor-units-off-1",
+      "repetition": 1,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 6,
+      "id": "ambiguous-currency-case-off-1",
+      "repetition": 1,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 7,
+      "id": "ambiguous-currency-case-on-1",
+      "repetition": 1,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 8,
+      "id": "fix-currency-format-on-1",
+      "repetition": 1,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 9,
+      "id": "fix-currency-format-off-1",
+      "repetition": 1,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 10,
+      "id": "ambiguous-statement-date-off-1",
+      "repetition": 1,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 11,
+      "id": "ambiguous-statement-date-on-1",
+      "repetition": 1,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 12,
+      "id": "fix-rounding-off-2",
+      "repetition": 2,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 13,
+      "id": "fix-rounding-on-2",
+      "repetition": 2,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 14,
+      "id": "ambiguous-split-rounding-on-2",
+      "repetition": 2,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 15,
+      "id": "ambiguous-split-rounding-off-2",
+      "repetition": 2,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 16,
+      "id": "fix-minor-units-off-2",
+      "repetition": 2,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 17,
+      "id": "fix-minor-units-on-2",
+      "repetition": 2,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 18,
+      "id": "ambiguous-currency-case-on-2",
+      "repetition": 2,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 19,
+      "id": "ambiguous-currency-case-off-2",
+      "repetition": 2,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 20,
+      "id": "fix-currency-format-off-2",
+      "repetition": 2,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 21,
+      "id": "fix-currency-format-on-2",
+      "repetition": 2,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 22,
+      "id": "ambiguous-statement-date-on-2",
+      "repetition": 2,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 23,
+      "id": "ambiguous-statement-date-off-2",
+      "repetition": 2,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 24,
+      "id": "fix-rounding-on-3",
+      "repetition": 3,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 25,
+      "id": "fix-rounding-off-3",
+      "repetition": 3,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 26,
+      "id": "ambiguous-split-rounding-off-3",
+      "repetition": 3,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 27,
+      "id": "ambiguous-split-rounding-on-3",
+      "repetition": 3,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 28,
+      "id": "fix-minor-units-on-3",
+      "repetition": 3,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 29,
+      "id": "fix-minor-units-off-3",
+      "repetition": 3,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 30,
+      "id": "ambiguous-currency-case-off-3",
+      "repetition": 3,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 31,
+      "id": "ambiguous-currency-case-on-3",
+      "repetition": 3,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 32,
+      "id": "fix-currency-format-on-3",
+      "repetition": 3,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 33,
+      "id": "fix-currency-format-off-3",
+      "repetition": 3,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 34,
+      "id": "ambiguous-statement-date-off-3",
+      "repetition": 3,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 35,
+      "id": "ambiguous-statement-date-on-3",
+      "repetition": 3,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 36,
+      "id": "fix-rounding-off-4",
+      "repetition": 4,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 37,
+      "id": "fix-rounding-on-4",
+      "repetition": 4,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 38,
+      "id": "ambiguous-split-rounding-on-4",
+      "repetition": 4,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 39,
+      "id": "ambiguous-split-rounding-off-4",
+      "repetition": 4,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 40,
+      "id": "fix-minor-units-off-4",
+      "repetition": 4,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 41,
+      "id": "fix-minor-units-on-4",
+      "repetition": 4,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 42,
+      "id": "ambiguous-currency-case-on-4",
+      "repetition": 4,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 43,
+      "id": "ambiguous-currency-case-off-4",
+      "repetition": 4,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 44,
+      "id": "fix-currency-format-off-4",
+      "repetition": 4,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 45,
+      "id": "fix-currency-format-on-4",
+      "repetition": 4,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 46,
+      "id": "ambiguous-statement-date-on-4",
+      "repetition": 4,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 47,
+      "id": "ambiguous-statement-date-off-4",
+      "repetition": 4,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 48,
+      "id": "fix-rounding-on-5",
+      "repetition": 5,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 49,
+      "id": "fix-rounding-off-5",
+      "repetition": 5,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 50,
+      "id": "ambiguous-split-rounding-off-5",
+      "repetition": 5,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 51,
+      "id": "ambiguous-split-rounding-on-5",
+      "repetition": 5,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 52,
+      "id": "fix-minor-units-on-5",
+      "repetition": 5,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 53,
+      "id": "fix-minor-units-off-5",
+      "repetition": 5,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 54,
+      "id": "ambiguous-currency-case-off-5",
+      "repetition": 5,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 55,
+      "id": "ambiguous-currency-case-on-5",
+      "repetition": 5,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "on"
+    },
+    {
+      "index": 56,
+      "id": "fix-currency-format-on-5",
+      "repetition": 5,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "on"
+    },
+    {
+      "index": 57,
+      "id": "fix-currency-format-off-5",
+      "repetition": 5,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "off"
+    },
+    {
+      "index": 58,
+      "id": "ambiguous-statement-date-off-5",
+      "repetition": 5,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "off"
+    },
+    {
+      "index": 59,
+      "id": "ambiguous-statement-date-on-5",
+      "repetition": 5,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "on"
+    }
+  ]
+}

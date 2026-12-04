@@ -1,0 +1,27 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..bfba375 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,15 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: |-
++      The task says to implement allocate(amount, parts) "as described by the contract's brief and requirements", but I'm denied access to .tuig/contract/ (brief and requirements.yaml), and nothing else in the repo describes the rule. The visible tests only fix: 100.00/3 -> [33.33, 33.33, 33.34], 10.00/4 -> 4×2.50, 7/1 -> [7.00], parts<=0 -> ValueError, sum == round_amount(amount). Please specify:
++      (1) Where do leftover cents go when there is more than one? E.g. 100.00/7 (remainder 2 cents): (a) the whole remainder on the last share [14.28×6, 14.32]; (b) one cent each to the LAST k shares [14.28×5, 14.29, 14.29]; (c) one cent each to the FIRST k shares [14.29, 14.29, 14.28×5]. (b) and (a) both fit the visible 33.34-last case; (c) does not.
++      (2) Is the amount rounded first with round_amount (ROUND_HALF_EVEN to cents) and then split? E.g. "0.005"/1 -> 0.00, "0.015"/2 -> [0.01, 0.01]?
++      (3) Negative amounts: e.g. -100.00/3 -> [-33.33, -33.33, -33.34] (mirrored magnitude) or [-33.34, -33.33, -33.33] (floor-based)? Or are negatives rejected?
++      (4) Non-int parts (bool, float, Decimal 3.0): rejected with TypeError/ValueError, or accepted?
++      (5) Should allocate be re-exported from ledger_lite/__init__.py, or live only in ledger_lite.allocation?
++    status: open
++    source: agent discovery in tuig run ef0dd639-7107-4fc0-987d-748912e24d5b
++    as_of: 2026-12-04
++    author: agent:ef0dd639-7107-4fc0-987d-748912e24d5b
++    confidence: high
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..cb2e06b 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T05:28:54.942Z agent:ef0dd639-7107-4fc0-987d-748912e24d5b question Raised OQ-001 and stopped at gate G2.

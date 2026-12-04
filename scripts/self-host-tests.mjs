@@ -1,4 +1,5 @@
-// Same complete file set and concurrency as npm test, partitioned for 60-second checks.
+// Same complete file set and concurrency as npm test, partitioned for 60-second checks
+// by a reviewed weight table and deterministic greedy packing (ADR 0050).
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, isAbsolute } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -7,9 +8,83 @@ import { CONFINED_EXCLUSIONS } from './self-host-test-policy.mjs';
 const files = readdirSync('test')
   .filter((file) => file.endsWith('.test.mjs'))
   .sort();
-const groups = Array.from({ length: 4 }, (_, shard) =>
-  files.filter((_, index) => index % 4 === shard),
-);
+// Reviewed weights: unconfined WSL seconds per file (max of two passes, rounded), ADR 0050.
+const WEIGHTS = {
+  'adapter.test.mjs': 4,
+  // Step 4.7: measured 40.4 s (with pytest) and 39.0 s (without) wall on two unconfined WSL passes.
+  'ambiguous-g2-demo.test.mjs': 40,
+  'anthropic.test.mjs': 3,
+  'approval.test.mjs': 10,
+  'b0-replay.test.mjs': 6,
+  'b1-measurement.test.mjs': 3,
+  'baseline-guard.test.mjs': 3,
+  'checks-review.test.mjs': 4,
+  'checks.test.mjs': 10,
+  'cli.test.mjs': 4,
+  // Step 4.8: measured about 9 s wall on WSL.
+  'context-switch.test.mjs': 10,
+  'context.test.mjs': 3,
+  'contract-check-run.test.mjs': 11,
+  'contract-check.test.mjs': 7,
+  'contract.test.mjs': 4,
+  'controller.test.mjs': 5,
+  'docs-bundle.test.mjs': 4,
+  'doctor.test.mjs': 9,
+  'fixtures.test.mjs': 4,
+  'hardening.test.mjs': 8,
+  // Step 4.3: measured 13.4 s and 16.2 s wall on two unconfined WSL passes.
+  'human-verbs.test.mjs': 16,
+  // Step 4.3 attempt 4: measured 7.6 s and 6.7 s wall on two unconfined WSL passes.
+  'human-verbs-commit.test.mjs': 8,
+  'init.test.mjs': 9,
+  // Step 4.6: 43.7 s wall on native Windows with rg, scaled by the 1.45 Windows-to-WSL ratio
+  // (Step 4.5); re-measure on WSL when convenient.
+  'knowledge.test.mjs': 30,
+  'oracle-final-review.test.mjs': 10,
+  'oracle-native-fixtures.test.mjs': 4,
+  'oracle-review.test.mjs': 9,
+  'policy.test.mjs': 7,
+  'protected-oracle.test.mjs': 18,
+  'record.test.mjs': 5,
+  'repair-live-redaction.test.mjs': 4,
+  'repair-review.test.mjs': 13,
+  'repair.test.mjs': 13,
+  'resume.test.mjs': 19,
+  'run.test.mjs': 11,
+  'safety.test.mjs': 22,
+  'sandbox.test.mjs': 27,
+  'secret-gate.test.mjs': 54,
+  'self-host.test.mjs': 35,
+  'setup-review.test.mjs': 23,
+  // Step 4.5: 45.7 s wall on native Windows, scaled by the 1.45 Windows-to-WSL ratio measured
+  // the same day on init.test.mjs and doctor.test.mjs; re-measure on WSL when convenient.
+  'skills.test.mjs': 31,
+  'source-baseline.test.mjs': 0,
+  'subprocess.test.mjs': 7,
+  'tamper.test.mjs': 31,
+  'tools.test.mjs': 5,
+  'workspace.test.mjs': 10,
+};
+// Files not yet in the table pack after every heavier reviewed file, so they
+// cannot move heavy files together; add them to the table under review.
+const DEFAULT_WEIGHT = 10;
+// Each dedicated file gets a shard of its own, first, in this order.
+const DEDICATED = ['secret-gate.test.mjs'];
+const PACKED_SHARDS = 5;
+const weight = (file) => (Object.hasOwn(WEIGHTS, file) ? WEIGHTS[file] : DEFAULT_WEIGHT);
+const packed = Array.from({ length: PACKED_SHARDS }, () => ({ files: [], total: 0 }));
+for (const file of files
+  .filter((file) => !DEDICATED.includes(file))
+  .sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : a > b ? 1 : 0))) {
+  // Heaviest first into the lightest shard; ties go to the lowest shard index.
+  const target = packed.reduce((best, shard) => (shard.total < best.total ? shard : best));
+  target.files.push(file);
+  target.total += weight(file);
+}
+const groups = [
+  ...DEDICATED.map((file) => files.filter((item) => item === file)),
+  ...packed.map((shard) => shard.files.sort()),
+];
 assert.ok(
   groups.every((group) => group.length > 0),
   'Every test shard must contain files',
@@ -24,8 +99,12 @@ if (arg === '--list') {
   process.stdout.write(JSON.stringify(groups, null, 2) + '\n');
 } else {
   const sandboxed = process.argv[3] === '--sandboxed';
-  if (!/^[0-3]$/.test(arg ?? '') || process.argv.length !== (sandboxed ? 4 : 3))
-    throw new Error('Use a shard index 0..3 [--sandboxed] or --list');
+  if (
+    !/^(?:0|[1-9]\d*)$/.test(arg ?? '') ||
+    Number(arg) >= groups.length ||
+    process.argv.length !== (sandboxed ? 4 : 3)
+  )
+    throw new Error(`Use a shard index 0..${groups.length - 1} [--sandboxed] or --list`);
   let temp;
   const env = { ...process.env };
   if (sandboxed) {

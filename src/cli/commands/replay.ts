@@ -170,6 +170,14 @@ export async function replayRun(id: string, cwd = process.cwd()): Promise<Envelo
           context.approve(next()!.data.request as ApprovalRequest);
         }
         if (next()?.type === 'policy_denied') appendEvent(store, 'policy_denied', next()!.data);
+        while (
+          ['contract_write', 'knowledge_offered', 'knowledge_read', 'knowledge_proposed'].includes(
+            next()?.type ?? '',
+          )
+        ) {
+          const event = next()!;
+          appendEvent(store, event.type, event.data);
+        }
         const outcome = next();
         if (
           outcome?.type !== 'tool_call' ||
@@ -188,6 +196,15 @@ export async function replayRun(id: string, cwd = process.cwd()): Promise<Envelo
         };
         if (call.name === 'abort_with_reason' && value.status === 'ok')
           value.aborted = String(call.arguments.reason);
+        // The recorded G2 stop (ADR 0052): a blocking question that was written.
+        if (
+          call.name === 'ask_question' &&
+          value.status === 'ok' &&
+          call.arguments.blocking === true
+        )
+          value.awaiting = 'G2';
+        // The recorded fail-closed stop of a contract write that could not be undone.
+        if (outcome.data.fatal === 'TUIG_E_CONTRACT_RESTORE') value.fatal = outcome.data.fatal;
         cancelAtBoundary();
         return value;
       },
@@ -218,6 +235,7 @@ export async function replayRun(id: string, cwd = process.cwd()): Promise<Envelo
             'test_tamper',
             'oracle_result',
             'secret_gate',
+            'contract_check',
             'policy_denied',
           ].includes(next()?.type ?? '')
         ) {

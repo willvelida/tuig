@@ -65,6 +65,8 @@ export function validateConfig(value: unknown): string[] {
     value.secretGate !== 'off'
   )
     errors.push('secretGate must be required or off.');
+  if (value.context !== undefined && value.context !== 'on' && value.context !== 'off')
+    errors.push('context must be on or off.');
   if (value.schema_version !== 1) errors.push('schema_version must be 1.');
   // There is no bypass-everything mode: only the four ladder modes exist.
   if (!(MODES as readonly string[]).includes(String(value.mode)))
@@ -127,6 +129,12 @@ export function validateConfig(value: unknown): string[] {
     })
   )
     errors.push('models.allowedEndpoints must be an array of HTTP(S) URLs without credentials.');
+  if (
+    object(models) &&
+    models.promptCaching !== undefined &&
+    typeof models.promptCaching !== 'boolean'
+  )
+    errors.push('models.promptCaching must be true or false.');
   if (
     object(value.policy) &&
     Array.isArray(value.policy.passEnv) &&

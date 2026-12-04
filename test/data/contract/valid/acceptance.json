@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "criteria": [
+    {
+      "id": "AC-001",
+      "requirements": ["REQ-001"],
+      "description": "Exporting March 2026 returns three CSV rows plus a header.",
+      "checks": ["tests"],
+      "passes": false,
+      "agent_claims": [
+        {
+          "passes": true,
+          "note": "The new unit test looked green locally.",
+          "as_of": "2026-12-01",
+          "author": "agent:tuig",
+          "inferential": true
+        }
+      ]
+    },
+    {
+      "id": "AC-002",
+      "requirements": ["REQ-002"],
+      "description": "Exporting an empty month returns only the header row.",
+      "checks": ["tests", "lint"],
+      "passes": true
+    }
+  ]
+}

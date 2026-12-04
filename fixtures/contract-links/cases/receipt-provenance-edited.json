@@ -1,0 +1,15 @@
+{
+  "id": "receipt-provenance-edited",
+  "description": "Control: provenance fields are not bound by the receipt, so editing confidence keeps it valid.",
+  "receipts": { "after": 0 },
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": "    confidence: high\n    decisions:",
+      "replace": "    confidence: medium\n    decisions:"
+    }
+  ],
+  "result": "pass",
+  "expect": []
+}

@@ -1,0 +1,39 @@
+schema_version: 1
+requirements:
+  - id: REQ-001
+    title: Monthly CSV export
+    statement: WHEN a user requests a month THE SYSTEM SHALL return that month's invoices as CSV.
+    status: accepted
+    size: feature
+    source: brief.md
+    as_of: 2026-12-01
+    author: human:owner
+    confidence: high
+    decisions:
+      - .tuig/decisions/0001-csv-dialect.md
+  - id: REQ-002
+    title: Empty months
+    statement: Empty months return only the header row.
+    status: accepted
+    size: small
+    source: brief.md
+    as_of: 2026-12-01
+    author: human:owner
+    confidence: high
+    supersedes: [REQ-003]
+  - id: REQ-003
+    title: Empty months error
+    statement: Empty months return an error.
+    status: rejected
+    source: agent discovery of src/export.ts
+    as_of: 2026-11-20
+    author: agent:tuig
+    confidence: low
+  - id: REQ-004
+    title: Byte order mark
+    statement: Exports never start with a byte order mark.
+    status: proposed
+    source: review call
+    as_of: 2026-12-01
+    author: agent:tuig
+    confidence: medium

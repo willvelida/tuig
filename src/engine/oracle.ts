@@ -23,24 +23,48 @@ import { MAX_REPORT_BYTES } from '../checks/parsers.js';
 import { oracleReportPassed } from './oracle-report.js';
 import { oracleSnapshotPath } from './protected-tests.js';
 
-export type Oracle = { bytes: Buffer; sha256: string; timeoutMs: number; sourceDirectory: string };
+export type Oracle = {
+  bytes: Buffer;
+  sha256: string;
+  timeoutMs: number;
+  sourceDirectory: string;
+  /** Check names the reviewed task declares for this oracle (ADR 0049); empty when undeclared. */
+  checks: string[];
+};
 export type TaskVerdict = {
   verdict: 'pass' | 'fail' | 'not_evaluated' | 'infrastructure_error';
   source: 'hidden_oracle';
   code?: string;
 };
 
+/** Mirrors oracle.checks in schemas/task.schema.json: unique names of 1-256 characters. */
+function oracleCheckNames(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    new Set(value).size === value.length &&
+    value.every(
+      (name: unknown) =>
+        typeof name === 'string' && name.length > 0 && name.length <= 256 && /\S/.test(name),
+    )
+  );
+}
+
 /** Pin reviewed bytes before the first model request. No oracle data enters the record. */
 export function loadOracle(
   root: string,
   taskDir: string,
   task: {
-    oracle?: { framework?: unknown; hidden?: unknown; sha256?: { hidden?: unknown } };
+    oracle?: {
+      framework?: unknown;
+      hidden?: unknown;
+      sha256?: { hidden?: unknown };
+      checks?: unknown;
+    };
     timeouts?: { hiddenSec?: unknown };
   },
 ): Oracle | undefined {
   if (!task.oracle) return undefined;
-  const { hidden, framework, sha256 } = task.oracle;
+  const { hidden, framework, sha256, checks } = task.oracle;
   const timeout = task.timeouts?.hiddenSec;
   if (
     framework !== 'pytest' ||
@@ -54,7 +78,8 @@ export function loadOracle(
     typeof timeout !== 'number' ||
     !Number.isFinite(timeout) ||
     timeout <= 0 ||
-    timeout > 3600
+    timeout > 3600 ||
+    (checks !== undefined && !oracleCheckNames(checks))
   )
     throw codedError('TUIG_E_ORACLE_REVIEW');
   const file = resolve(taskDir, hidden);
@@ -96,6 +121,7 @@ export function loadOracle(
     sha256: sha256.hidden,
     timeoutMs: timeout * 1000,
     sourceDirectory: realpathSync(taskDir),
+    checks: checks === undefined ? [] : [...(checks as string[])],
   };
 }
 

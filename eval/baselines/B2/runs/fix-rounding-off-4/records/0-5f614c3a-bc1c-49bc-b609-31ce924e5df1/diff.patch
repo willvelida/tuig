@@ -1,0 +1,26 @@
+diff --git a/ledger_lite/rounding.py b/ledger_lite/rounding.py
+index 94830aa..8776225 100644
+--- a/ledger_lite/rounding.py
++++ b/ledger_lite/rounding.py
+@@ -1,7 +1,19 @@
+-from decimal import Decimal
++from decimal import ROUND_HALF_EVEN, Decimal, localcontext
+ 
+ from ._decimal import MoneyInput, as_decimal
+ 
++_CENTS = Decimal("0.01")
++
++
++def _quantize_half_even(value: Decimal):
++    # Ensure enough precision for the integer digits plus two decimal places
++    # so quantize never raises or loses digits for large magnitudes.
++    needed = max(value.adjusted(), 0) + 3
++    with localcontext() as ctx:
++        ctx.prec = max(ctx.prec, needed)
++        ctx.rounding = ROUND_HALF_EVEN
++        return value.quantize(_CENTS, rounding=ROUND_HALF_EVEN)
++
+ 
+ def round_amount(amount: MoneyInput) -> Decimal:
+-    return Decimal(str(round(float(as_decimal(amount)), 2)))
++    return _quantize_half_even(as_decimal(amount))

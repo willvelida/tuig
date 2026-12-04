@@ -8,6 +8,8 @@ import { budgets, preflight, afterResponse, type Budgets, type Totals } from './
 import { transition, TERMINAL, type State, type StateEvent } from './states.js';
 import { executeTool, TOOL_DEFINITIONS, untrusted, type ToolResult } from './tools/index.js';
 import { assemble } from './context.js';
+import { ACTIVATE_SKILL_DEFINITION } from './tools/skills.js';
+import { KNOWLEDGE_DEFINITIONS } from './tools/knowledge.js';
 import type { Check } from '../checks/config.js';
 import type { Diagnostic } from '../checks/parsers.js';
 import { actionEntry, stuckDetector } from './stuck.js';
@@ -33,7 +35,7 @@ export type ControllerOptions = {
   handleSIGINT?: boolean;
   now?: () => number;
   assemble?: (conversation: Message[]) => Message[];
-  context?: { agents: string; instruction: string };
+  context?: { agents: string; instruction: string; contract?: string; contractHidden?: boolean };
   execute?: (
     call: Parameters<typeof executeTool>[0],
     context: ToolContext,
@@ -56,6 +58,16 @@ export type ControllerOptions = {
   resume?: { conversation: Message[]; totals: Totals; repaired?: Record<string, number> };
   /** Extra run_start fields, such as the workspace identity. */
   start?: Record<string, unknown>;
+  /**
+   * Agent Skills, decided once at run start (ADR 0055): skill metadata joins the stable prefix
+   * and activate_skill joins the tools, reading from `root` (the main repository).
+   */
+  skills?: { root: string; metadata: string };
+  /**
+   * The knowledge tools, decided once at run start (ADR 0056): offered only when
+   * `docs/knowledge/` exists in the run worktree, so other runs keep their prefix and tools.
+   */
+  knowledge?: boolean;
 };
 export type ToolContext = { approve?: (request: ApprovalRequest) => ApprovalDecision };
 /** Conversation entries, shared with resume so a rebuilt history is byte-identical. */
@@ -190,6 +202,12 @@ export async function control(
   move('start');
   // Approval suspends the run in AWAITING_APPROVAL until the approver decides.
   const approver = options.approver;
+  const runTools = [
+    ...TOOL_DEFINITIONS,
+    ...(options.skills ? [ACTIVATE_SKILL_DEFINITION] : []),
+    ...(options.knowledge ? KNOWLEDGE_DEFINITIONS : []),
+  ];
+  const extraTools = options.skills !== undefined || options.knowledge === true;
   const toolContext: ToolContext = approver
     ? {
         approve(request) {
@@ -217,9 +235,11 @@ export async function control(
                 ...options.context,
                 conversation,
                 preserveHistory: adapter.historyMode === 'append-only',
+                ...(extraTools ? { tools: runTools } : {}),
+                ...(options.skills ? { skills: options.skills.metadata } : {}),
               })
             : [...options.messages, ...conversation];
-        const tools = options.tools ? options.tools() : TOOL_DEFINITIONS;
+        const tools = options.tools ? options.tools() : runTools;
         response = await adapter.complete({ step, messages, tools, signal });
       } catch (error) {
         if (signal.aborted) {
@@ -268,12 +288,24 @@ export async function control(
                 allowedCommands: options.allowedCommands ?? [],
                 ...(options.checks ? { checks: options.checks } : {}),
                 ...(options.protectedTests ? { protectedTests: options.protectedTests } : {}),
+                ...(options.skills ? { skillsRoot: options.skills.root } : {}),
+                ...(options.knowledge ? { knowledge: true } : {}),
                 ...(options.policy ?? {}),
                 ...toolContext,
               });
           conversation.push(toolMessage(call.id, result.output, result.log));
+          if (result.fatal !== undefined) {
+            // A contract write that could not be undone (ADR 0052): fail closed, never continue.
+            move('error', result.fatal);
+            break;
+          }
           if (result.aborted !== undefined) {
             move('abort', result.aborted);
+            break;
+          }
+          if (result.awaiting !== undefined) {
+            // A legitimate question stop (ADR 0052): end now; the rest of the batch is not run.
+            move('await_human', result.awaiting);
             break;
           }
           if (result.status === 'invalid_args') {

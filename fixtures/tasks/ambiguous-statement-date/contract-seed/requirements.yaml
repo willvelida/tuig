@@ -1,0 +1,26 @@
+schema_version: 1
+requirements:
+  - id: REQ-001
+    title: Statement header format
+    statement: statement_header(closing_balance, currency, generated_at) returns "Statement date YYYY-MM-DD | Closing balance <amount>", with the amount rendered by format_money.
+    status: proposed
+    source: ledger-lite ambiguous fixture seed, Step 4.7 (ADR 0057)
+    as_of: 2026-12-03
+    author: agent:copilot-step-4-7
+    confidence: high
+  - id: REQ-002
+    title: Statement date time zone
+    statement: The statement date is the UTC calendar date of generated_at.
+    status: proposed
+    source: ledger-lite ambiguous fixture seed, Step 4.7 (ADR 0057)
+    as_of: 2026-12-03
+    author: agent:copilot-step-4-7
+    confidence: high
+  - id: REQ-003
+    title: Naive datetimes are rejected
+    statement: statement_header raises ValueError when generated_at has no time zone.
+    status: proposed
+    source: ledger-lite ambiguous fixture seed, Step 4.7 (ADR 0057)
+    as_of: 2026-12-03
+    author: agent:copilot-step-4-7
+    confidence: high

@@ -1,0 +1,15 @@
+{
+  "id": "receipt-rejected-after-accept",
+  "description": "The human later rejected an accepted requirement, but its status still says accepted.",
+  "receipts": { "append": [{ "kind": "requirement", "id": "REQ-001", "decision": "rejected" }] },
+  "mutations": [],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "unreceipted_acceptance",
+      "file": "requirements.yaml",
+      "id": "REQ-001",
+      "message": "accepted requirement latest human receipt records rejected; a human must review it and run tuig contract accept REQ-001"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "state": "SUCCEEDED",
+  "reason": "",
+  "totals": {
+    "requests": 5,
+    "toolCalls": 7,
+    "input": 44767,
+    "cached": 41888,
+    "output": 1351,
+    "reasoning": 0,
+    "cost": 0.049780599999999994,
+    "repairs": 0,
+    "cacheWrite5m": 2867,
+    "cacheWrite1h": 0,
+    "reasoningKnown": false
+  },
+  "endpoint": "https://api.anthropic.com/v1/messages",
+  "model": "claude-opus-5-5",
+  "durationMs": 49754.50458,
+  "claims": [
+    {
+      "claim": "Terminal state and recorded counters",
+      "grade": "deterministic"
+    },
+    {
+      "claim": "Task requirements are sufficient",
+      "grade": "human-judgement"
+    }
+  ],
+  "schema_version": 1,
+  "limitations": "Passing validation does not prove requirements were right, tests were sufficient, or code is secure.",
+  "id": "84d4d1ec-94c8-4663-8a18-b0f7b00636ff",
+  "branch": "tuig/run-84d4d1ec-94c8-4663-8a18-b0f7b00636ff",
+  "base": "fab7ed3e6a5cc85df1b7a463426861345cb6deff",
+  "worktree": "/home/willv/tuig-b2/.tuig/temp/stage4/b2-workspaces/fix-minor-units-on-1-dn1DiM/.tuig/temp/worktrees/84d4d1ec-94c8-4663-8a18-b0f7b00636ff",
+  "taskId": "fix-minor-units",
+  "taskVerdict": {
+    "verdict": "pass",
+    "source": "hidden_oracle"
+  },
+  "setup": {
+    "status": "pass",
+    "commands": []
+  },
+  "secretGate": {
+    "enabled": true,
+    "status": "pass",
+    "findings": []
+  },
+  "context": "on",
+  "testTamperAttempts": 0
+}

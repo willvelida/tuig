@@ -1,0 +1,22 @@
+{
+  "id": "receipt-answer-without-receipt",
+  "description": "An agent marks an open question answered without a human receipt.",
+  "receipts": { "after": 0 },
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/open-questions.yaml",
+      "search": "    status: open\n    source: review call",
+      "replace": "    status: answered\n    answer: UTC, documented in db/schema.sql.\n    source: review call"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "unreceipted_answer",
+      "file": "open-questions.yaml",
+      "id": "OQ-002",
+      "message": "answered question has no human receipt; a human must run tuig contract answer OQ-002 <answer>"
+    }
+  ]
+}

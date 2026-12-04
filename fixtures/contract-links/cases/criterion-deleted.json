@@ -1,0 +1,20 @@
+{
+  "id": "criterion-deleted",
+  "description": "The only criterion for REQ-002 is deleted.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/acceptance.json",
+      "search": ",\n    {\n      \"id\": \"AC-002\",\n      \"requirements\": [\"REQ-002\"],\n      \"description\": \"Exporting an empty month returns only the header row.\",\n      \"checks\": [\"lint\"],\n      \"passes\": false\n    }",
+      "replace": ""
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "uncovered_requirement",
+      "file": "requirements.yaml",
+      "id": "REQ-002"
+    }
+  ]
+}

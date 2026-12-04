@@ -1,0 +1,7 @@
+./tests-visible/test_feature.py:6:from ledger_lite.statements import statement_header
+./tests-visible/test_feature.py:10:    "generated_at",
+./tests-visible/test_feature.py:16:def test_header_format(generated_at):
+./tests-visible/test_feature.py:17:    header = statement_header(Decimal("1234.5"), "USD", generated_at)
+./tests-visible/test_feature.py:23:        statement_header("1.00", "USD", datetime(2026, 12, 3, 12, 0))
+./AGENTS.md:28:    "ledger_lite/statements.py"
+./AGENTS.md:33:edit changes existing files only: to add ledger_lite/statements.py, run the exact cp argv above, then replace the copied content with edit.

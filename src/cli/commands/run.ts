@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { CLI_NAME } from '../name.js';
 import { budgets } from '../../runner/budgets.js';
 import { envelope, type Envelope } from '../envelope.js';
-import { cliError, ERRORS, type ErrorCode } from '../errors.js';
+import { cliError, codedError, ERRORS, type ErrorCode } from '../errors.js';
 import {
   git,
   isTrusted,
@@ -42,7 +42,21 @@ import {
   restoreCheckpoint,
   type Workspace,
 } from '../../engine/workspace.js';
-import { resumePoint } from '../../runner/resume.js';
+import {
+  answersMessage,
+  g2Answers,
+  g2NextAction,
+  g2Problems,
+  raisedQuestions,
+  resumePoint,
+  unrecordedQuestions,
+  type HumanAnswer,
+} from '../../runner/resume.js';
+import { CONTRACT_DIR, CONTRACT_FILES, readContract } from '../../engine/contract.js';
+import { contractExcerpt } from '../../runner/contract-excerpt.js';
+import { runSkills } from '../../engine/skills.js';
+import { knowledgePresent } from '../../engine/knowledge.js';
+import { skillMetadata } from '../../runner/tools/skills.js';
 import {
   approveTests,
   protectedTests,
@@ -54,6 +68,13 @@ import {
 } from '../../engine/protected-tests.js';
 import { finalOracle, loadOracle, type Oracle, type TaskVerdict } from '../../engine/oracle.js';
 import { secretGate, SECRET_GATE_FIX, type SecretGateResult } from '../../engine/secret-gate.js';
+import {
+  checkContract,
+  finalContractCheck,
+  type ContractCheckResult,
+  type ContractFinding,
+} from '../../engine/contract-check.js';
+import { loadReceiptStore } from '../../engine/receipts.js';
 import {
   workspaceIdentity,
   verifyWorkspace,
@@ -73,6 +94,8 @@ type Config = {
   protectedPaths?: string[];
   selfHost?: SelfHost;
   secretGate?: 'required' | 'off';
+  /** Context files (ADR 0060): off withholds the contract excerpt, skills and knowledge tools. */
+  context?: 'on' | 'off';
 };
 export function rootAt(cwd: string): string {
   return realpathSync(git(['rev-parse', '--show-toplevel'], cwd));
@@ -96,7 +119,17 @@ export function commandFailure(command: string, error: unknown): Envelope {
   const diagnostic =
     error instanceof ProtectionError
       ? { code: error.code, message: error.message, fix: error.fix }
-      : cliError(code);
+      : code === 'TUIG_E_RESUME' && error instanceof Error
+        ? // Resume refusals say why and, for a G2 stop, exactly what the human does next.
+          {
+            code,
+            message: error.message || ERRORS[code].message,
+            fix:
+              typeof (error as { fix?: unknown }).fix === 'string'
+                ? String((error as { fix?: unknown }).fix)
+                : ERRORS[code].fix,
+          }
+        : cliError(code);
   return envelope(
     command,
     {},
@@ -219,10 +252,23 @@ export async function runCommand(options: {
         'Run-start integrity baseline is missing.',
         'Start a new run with a complete run-start baseline.',
       );
+    let heard: HumanAnswer[] | undefined;
     if (point) {
       workspace = openWorkspace(root, point.workspace.id, point.workspace.base);
       verifyWorkspace(workspace, savedIdentity!);
-      restoreCheckpoint(workspace, point.checkpoint.ref);
+      if (point.gate) {
+        // G2 is cleared only by answers with receipts for the main repository (ADR 0053).
+        const problems = g2Problems(root, workspace.path, point.from, point.gate.questions);
+        if (problems.length)
+          throw Object.assign(
+            codedError(
+              'TUIG_E_RESUME',
+              'Run is awaiting a human at gate G2: ' + problems.join('; ') + '.',
+            ),
+            { fix: g2NextAction(point.from, point.gate.questions) },
+          );
+        heard = g2Answers(workspace.path, point.gate.questions);
+      } else restoreCheckpoint(workspace, point.checkpoint.ref);
     } else workspace = createWorkspace(root, id);
     for (const check of checkConfig.checks)
       check.argv = check.argv.map((arg) =>
@@ -289,8 +335,33 @@ export async function runCommand(options: {
     const agents = existsSync(join(root, 'AGENTS.md'))
       ? readFileSync(join(root, 'AGENTS.md'), 'utf8')
       : '';
+    // The context switch (ADR 0060) is recorded only when configured. A resumed run keeps the
+    // setting its stopped run recorded, and one that recorded none ran with the default (on):
+    // the current configuration is never consulted, so one task attempt never mixes conditions.
+    const recordedContext = previousStart?.context;
+    const contextSetting: 'on' | 'off' | undefined = point
+      ? recordedContext === 'on' || recordedContext === 'off'
+        ? recordedContext
+        : undefined
+      : config.context;
+    const contextOff = contextSetting === 'off';
+    // A G2 resume carries the human's answers in a resume message in both conditions (ADR 0060),
+    // read when g2Problems verified them and redacted like the record.
+    const answers = heard?.map((a) => ({
+      id: a.id,
+      question: store.clean(a.question),
+      answer: store.clean(a.answer),
+    }));
+    const excerpt = contractExcerpt(workspace.path);
+    // Like AGENTS.md, skills come from the main repository and are decided once (ADR 0055).
+    const skills = contextOff ? undefined : runSkills(root);
+    // The knowledge tools search and write the run worktree, so its docs/knowledge/ decides
+    // whether they are offered; decided once at (re)start (ADR 0056).
+    const knowledge = !contextOff && knowledgePresent(workspace.path);
     let taskVerdict: TaskVerdict = { verdict: 'not_evaluated', source: 'hidden_oracle' };
     let protectionError: ReturnType<typeof cliError> | undefined;
+    // Stays undefined when the gate is not applicable, so nothing is recorded (ADR 0049).
+    let contractResult: ContractCheckResult | undefined;
     let secretResult: SecretGateResult = {
       enabled: config.secretGate === 'required',
       status: config.secretGate === 'required' ? 'not_evaluated' : 'disabled',
@@ -310,6 +381,9 @@ export async function runCommand(options: {
         workspaceIdentity: identity,
         ...(pin ? { selfHost: pin, protectedPaths: selfPatterns } : {}),
         task: { taskId, instruction },
+        ...(contextSetting ? { context: contextSetting } : {}),
+        ...(skills ? { skills: skills.map((skill) => skill.name) } : {}),
+        ...(knowledge ? { knowledge: true } : {}),
         ...(point
           ? {
               resume: {
@@ -320,6 +394,14 @@ export async function runCommand(options: {
                 discarded: point.discarded,
                 totals: point.totals,
                 repaired: point.repaired,
+                ...(point.gate
+                  ? {
+                      gate: point.gate.gate,
+                      questions: point.gate.questions,
+                      skipped: point.gate.skipped,
+                      ...(answers?.length ? { answers } : {}),
+                    }
+                  : {}),
               },
             }
           : {}),
@@ -327,7 +409,9 @@ export async function runCommand(options: {
       ...(point
         ? {
             resume: {
-              conversation: point.conversation,
+              conversation: answers?.length
+                ? [...point.conversation, answersMessage(answers)]
+                : point.conversation,
               totals: point.totals,
               repaired: point.repaired,
             },
@@ -346,7 +430,15 @@ export async function runCommand(options: {
       },
       adapter,
       messages: [],
-      context: { agents, instruction },
+      ...(skills ? { skills: { root, metadata: skillMetadata(skills) } } : {}),
+      ...(knowledge ? { knowledge: true } : {}),
+      context: {
+        agents,
+        instruction,
+        // Built from the worktree at (re)start, so a resumed run sees the human's answers.
+        ...(excerpt === undefined ? {} : { contract: excerpt }),
+        ...(excerpt !== undefined && contextOff ? { contractHidden: true } : {}),
+      },
       limits: config.budgets ?? {},
       allowedCommands:
         config.policy?.allowedCommands ?? checkConfig.checks.map((check) => check.argv),
@@ -378,6 +470,33 @@ export async function runCommand(options: {
             if (!(error instanceof ProtectionError)) throw error;
             protectionError = { code: error.code, message: error.message, fix: error.fix };
             return { passed: false, infrastructure: true, reason: error.message };
+          }
+          if (eligible) {
+            contractResult = finalContractCheck(
+              root,
+              workspace.path,
+              checkConfig.checks.map((check) => check.name),
+              oracle?.checks ?? [],
+              // Receipts are bound to the main repository, never the run worktree (ADR 0051).
+              loadReceiptStore(root),
+            );
+            const unrecorded = contractResult
+              ? unrecordedWorktreeQuestions(root, workspace.path, id)
+              : [];
+            if (unrecorded.length)
+              // An agent question without a contract_write record fails closed (ADR 0052).
+              contractResult = checkContract(workspace.path, {
+                checks: checkConfig.checks.map((check) => check.name),
+                hiddenChecks: oracle?.checks ?? [],
+                required: true,
+                receipts: loadReceiptStore(root),
+                inputFindings: unrecorded,
+              });
+            if (contractResult) {
+              appendEvent(store, 'contract_check', contractResult);
+              if (contractResult.result !== 'pass')
+                return { passed: false, reason: 'Contract traceability check failed' };
+            }
           }
           if (oracle && eligible) {
             verifyWorkspace(workspace, identity);
@@ -435,6 +554,10 @@ export async function runCommand(options: {
     });
     const summary = readRun(store).summary as Record<string, unknown>;
     const location = { branch, base: workspace.base, worktree: workspace.path };
+    const awaitingHuman =
+      result.state === 'AWAITING_HUMAN'
+        ? { gate: 'G2' as const, questions: raisedQuestions(readRun(store).events) }
+        : undefined;
     const selfHost = pin
       ? {
           ...pin,
@@ -479,6 +602,9 @@ export async function runCommand(options: {
       taskVerdict,
       setup,
       secretGate: secretResult,
+      ...(contextSetting ? { context: contextSetting } : {}),
+      ...(contractResult ? { contractCheck: contractResult } : {}),
+      ...(awaitingHuman ? { awaitingHuman } : {}),
       ...(selfHost ? { selfHost } : {}),
       ...(protectionError ? { protectionError } : {}),
       testTamperAttempts: readRun(store)
@@ -493,14 +619,36 @@ export async function runCommand(options: {
       taskVerdict,
       setup,
       secretGate: secretResult,
+      ...(contractResult ? { contractCheck: contractResult } : {}),
+      ...(awaitingHuman ? { awaitingHuman } : {}),
       ...(protectionError ? { protectionError } : {}),
     };
+    const contractError =
+      !protectionError && contractResult?.result === 'fail' && result.state === 'FAILED_VALIDATION'
+        ? cliError(
+            'TUIG_E_CONTRACT_CHECK',
+            `Contract traceability check failed with ${contractResult.findingCount} finding(s).`,
+          )
+        : !protectionError &&
+            result.state === 'ERROR' &&
+            result.reason === 'TUIG_E_CONTRACT_RESTORE'
+          ? // A contract tool could not undo a failed write (ADR 0052).
+            cliError('TUIG_E_CONTRACT_RESTORE')
+          : undefined;
     return result.state === 'SUCCEEDED'
       ? envelope('run', data, { status: 'ok' })
       : envelope('run', data, {
           status: 'error',
-          ...(protectionError ? { error: protectionError } : {}),
-          next_action: protectionError?.fix ?? 'Inspect ' + CLI_NAME + ' runs show ' + id,
+          ...(protectionError
+            ? { error: protectionError }
+            : contractError
+              ? { error: contractError }
+              : {}),
+          next_action:
+            protectionError?.fix ??
+            contractError?.fix ??
+            (awaitingHuman ? g2NextAction(id, awaitingHuman.questions) : undefined) ??
+            'Inspect ' + CLI_NAME + ' runs show ' + id,
         });
   } catch (error) {
     return commandFailure('run', error);
@@ -511,6 +659,41 @@ export async function runCommand(options: {
 import { appendEvent, type RecordStore } from '../../engine/record.js';
 function appendCheckIntent(store: RecordStore, check: Check): number {
   return appendEvent(store, 'tool_intent', { name: 'acceptance_check', argv: check.argv }).seq;
+}
+/**
+ * Final-gate findings for questions in the run worktree contract that this run's agent (or a run
+ * it resumed) wrote without a contract_write record (ADR 0052). An unloadable contract is left to
+ * the contract check itself; unreadable run records fail closed.
+ */
+function unrecordedWorktreeQuestions(
+  repository: string,
+  worktree: string,
+  id: string,
+): ContractFinding[] {
+  const file = CONTRACT_DIR + '/' + CONTRACT_FILES.openQuestions;
+  let questions;
+  try {
+    questions = readContract(worktree).contract.openQuestions;
+  } catch {
+    return [];
+  }
+  try {
+    return unrecordedQuestions(repository, id, questions).map((question) => ({
+      rule: 'contract_invalid',
+      file,
+      id: question,
+      message:
+        'was written by the run agent but no contract_write event records it; a human must review it',
+    }));
+  } catch {
+    return [
+      {
+        rule: 'contract_invalid',
+        file,
+        message: 'the run records could not be read to confirm the agent-written questions',
+      },
+    ];
+  }
 }
 /** Remove a run's worktree, keeping tuig/run-<id> with any uncommitted final state. */
 export function cleanupRun(id: string, cwd = process.cwd()): Envelope {

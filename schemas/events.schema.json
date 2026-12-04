@@ -5,6 +5,72 @@
     "tool_call_status": {
       "description": "Known tool_call statuses; data remains open for legacy and future records.",
       "enum": ["ok", "invalid_args", "policy_denied", "nonzero_exit", "timeout", "cancelled", "lint_rejected", "lint_failed"]
+    },
+    "run_state": {
+      "description": "Known run states for state_transition and run_end data. AWAITING_HUMAN (reason G2) ends a run stopped by a blocking ask_question; it resumes once a human answers (ADR 0052, ADR 0053).",
+      "enum": ["PENDING", "RUNNING", "AWAITING_APPROVAL", "PAUSED", "VALIDATING", "REPAIRING", "SUCCEEDED", "FAILED_VALIDATION", "ABORTED_BY_AGENT", "BUDGET_EXCEEDED", "STUCK", "CANCELLED", "ERROR", "AWAITING_HUMAN"]
+    },
+    "contract_write": {
+      "description": "data of a contract_write event: one harness-mediated agent contract tool write (ADR 0052).",
+      "type": "object",
+      "required": ["id", "tool", "files", "items"],
+      "properties": {
+        "id": { "type": "string" },
+        "tool": { "enum": ["contract_propose", "ask_question", "record_assumption", "log_progress"] },
+        "files": { "type": "array", "items": { "type": "string" } },
+        "items": { "type": "array", "items": { "type": "string" } },
+        "conflict": { "type": "object" },
+        "gate": { "const": "G2" }
+      }
+    },
+    "knowledge_offered": {
+      "description": "data of a knowledge_offered event: the hits one search_knowledge call returned, each with its path, line and file sha256 (ADR 0056). Recorded apart from knowledge_read.",
+      "type": "object",
+      "required": ["id", "query", "hits", "truncated"],
+      "properties": {
+        "id": { "type": "string" },
+        "query": { "type": "string" },
+        "regex": { "type": "boolean" },
+        "hits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "line", "sha256"],
+            "properties": {
+              "path": { "type": "string" },
+              "line": { "type": "integer", "minimum": 1 },
+              "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+            }
+          }
+        },
+        "matched": { "type": "integer", "minimum": 0 },
+        "truncated": { "type": "boolean" }
+      }
+    },
+    "knowledge_read": {
+      "description": "data of a knowledge_read event: the agent read a file under docs/knowledge/ with read_file (ADR 0056). offered is true when an earlier search_knowledge hit named the file.",
+      "type": "object",
+      "required": ["id", "path", "sha256"],
+      "properties": {
+        "id": { "type": "string" },
+        "path": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "offered": { "type": "boolean" }
+      }
+    },
+    "knowledge_proposed": {
+      "description": "data of a knowledge_proposed event: knowledge_propose created a new proposed item (ADR 0056). question is the open question added for a conflict when the run has a contract.",
+      "type": "object",
+      "required": ["id", "item", "path", "sha256", "status", "conflicts_with"],
+      "properties": {
+        "id": { "type": "string" },
+        "item": { "type": "string" },
+        "path": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "status": { "const": "proposed" },
+        "conflicts_with": { "type": "array", "items": { "type": "string" } },
+        "question": { "type": "string" }
+      }
     }
   },
   "type": "object",
@@ -41,6 +107,11 @@
         "test_tamper",
         "oracle_result",
         "secret_gate",
+        "contract_check",
+        "contract_write",
+        "knowledge_offered",
+        "knowledge_read",
+        "knowledge_proposed",
         "approval_requested",
         "approval_decided",
         "policy_denied",

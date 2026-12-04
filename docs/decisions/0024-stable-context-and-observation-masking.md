@@ -18,3 +18,5 @@ Keep tool log metadata internal and strip it before HTTP transport. Controller-s
 ## Consequences
 
 No dependency added. Prefix bytes remain identical as turns grow or masks advance. Old full observations stay in redacted logs for inspection; masking is not deletion of evidence.
+
+2026-12-02 amendment: ADR 0055 partially supersedes the prefix contents above. When the main repository's skills lock lists a skill, the prefix also holds the activate_skill schema and an untrusted skill metadata block; without one it is unchanged.

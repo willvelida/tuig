@@ -1,0 +1,9 @@
+schema_version: 1
+requirements:
+  - id: REQ-001
+    title: Monthly CSV export
+    statement: THE SYSTEM SHALL export CSV.
+    status: proposed
+    source: agent discovery
+    as_of: 2026-12-01
+    author: agent:tuig

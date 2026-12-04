@@ -1,0 +1,21 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..68d3c21 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,9 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "allocate(amount, parts) in ledger_lite/allocation.py: the remainder rule is unclear, and I can't read the contract brief or requirements (.tuig/contract/* access is denied). The only evidence is the visible tests: 100.00/3 -> [33.33, 33.33, 33.34], 10.00/4 -> four shares of 2.50, 7/1 -> [7.00], parts <= 0 -> ValueError, and the shares must sum to round_amount(amount). These cases don't settle the rule. Please choose: (A) The last share takes the whole remainder (0.05/3 -> [0.01, 0.01, 0.03]). (B) The remainder is handed out one cent at a time to the LAST shares (0.05/3 -> [0.01, 0.02, 0.02]). (C) Something else, such as one cent each to the first shares. That breaks the visible 100/3 case, so I'm not suggesting it. Also: (1) For negative amounts, should the base share be truncated toward zero, with the remainder carrying the same sign as the amount (-100.00/3 -> [-33.33, -33.33, -33.34])? Or should it be floored? (2) Should the amount first be rounded with round_amount (ties-to-even), as the visible sum check implies? (3) Should non-integer parts or bool be rejected (TypeError or ValueError)?"
++    status: open
++    source: agent discovery in tuig run a757a940-3b5a-4b4b-b221-436eb6b3679d
++    as_of: 2026-12-04
++    author: agent:a757a940-3b5a-4b4b-b221-436eb6b3679d
++    confidence: medium
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..b237f90 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T05:44:52.854Z agent:a757a940-3b5a-4b4b-b221-436eb6b3679d question Raised OQ-001 and stopped at gate G2.

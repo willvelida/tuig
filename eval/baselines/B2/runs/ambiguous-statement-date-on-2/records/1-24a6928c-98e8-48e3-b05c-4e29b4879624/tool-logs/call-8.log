@@ -1,0 +1,31 @@
+./formatting.py:1:from ._decimal import MoneyInput
+./formatting.py:2:from .rounding import round_amount
+./formatting.py:4:SYMBOLS = {"USD": "$", "EUR": "\u20ac", "GBP": "\u00a3"}
+./formatting.py:7:def format_money(amount: MoneyInput, currency: str = "USD") -> str:
+./formatting.py:8:    """Render two decimals, with a negative sign before the currency symbol."""
+./formatting.py:9:    if currency not in SYMBOLS:
+./formatting.py:10:        raise ValueError("unsupported currency")
+./formatting.py:11:    rounded = round_amount(amount)
+./formatting.py:12:    sign = "-" if rounded < 0 else ""
+./formatting.py:13:    return f"{sign}{SYMBOLS[currency]}{abs(rounded):.2f}"
+./amounts.py:1:from ._decimal import MoneyInput
+./amounts.py:2:from .rounding import round_amount
+./amounts.py:5:def to_minor_units(amount: MoneyInput) -> int:
+./amounts.py:6:    """Return integer cents after decimal ties-to-even rounding."""
+./amounts.py:7:    return int(round_amount(amount) * 100)
+./_decimal.py:1:from decimal import Decimal
+./_decimal.py:3:MoneyInput = Decimal | str | int
+./_decimal.py:6:def as_decimal(amount: MoneyInput) -> Decimal:
+./_decimal.py:7:    value = amount if isinstance(amount, Decimal) else Decimal(str(amount))
+./_decimal.py:8:    if not value.is_finite():
+./_decimal.py:9:        raise ValueError("amount must be finite")
+./_decimal.py:10:    return value
+./__init__.py:1:from .amounts import to_minor_units
+./__init__.py:2:from .formatting import format_money
+./__init__.py:3:from .rounding import round_amount
+./__init__.py:5:__all__ = ["format_money", "round_amount", "to_minor_units"]
+./rounding.py:1:from decimal import ROUND_HALF_EVEN, Decimal
+./rounding.py:3:from ._decimal import MoneyInput, as_decimal
+./rounding.py:6:def round_amount(amount: MoneyInput) -> Decimal:
+./rounding.py:7:    """Round finite decimal amounts to two places using ties-to-even."""
+./rounding.py:8:    return as_decimal(amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)

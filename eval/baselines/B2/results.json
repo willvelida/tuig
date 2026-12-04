@@ -1,0 +1,3495 @@
+{
+  "schema_version": 1,
+  "baseline": "B2",
+  "sequence": 299,
+  "mode": "hosted",
+  "isModelBaseline": true,
+  "sourceCommit": "4645c1c8744ff554715616419af06329d7f7c7a7",
+  "node": "v24.22.1",
+  "versions": {
+    "python": "Python 3.12.3",
+    "pytest": "pytest 9.2.0",
+    "ruff": "ruff 0.17.6",
+    "gitleaks": "version is set by build process"
+  },
+  "settings": {
+    "adapter": "anthropic",
+    "baseURL": "https://api.anthropic.com/v1/messages",
+    "model": "claude-opus-5-5",
+    "apiKeyEnv": "CLAUDE_ACCESS_TOKEN",
+    "allowedEndpoints": [
+      "https://api.anthropic.com/v1/messages"
+    ],
+    "prices": {
+      "claude-opus-5-5": {
+        "input": 4,
+        "output": 20,
+        "cached": 0.2,
+        "cacheWrite5m": 5,
+        "cacheWrite1h": 8
+      }
+    },
+    "maxOutputTokens": 8192,
+    "effort": "medium",
+    "timeoutMs": 120000,
+    "promptCaching": true
+  },
+  "maxUsd": 10,
+  "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)",
+  "complete": true,
+  "stopped": null,
+  "spentUsd": 6.136330999999998,
+  "incompleteCells": [],
+  "inProgress": null,
+  "results": [
+    {
+      "id": "fix-rounding-on-1",
+      "index": 0,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 1,
+      "runIds": [
+        "b22daabf-f063-4a07-b80f-399a2bb9a621"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 119110,
+        "output": 3202,
+        "cached": 105274,
+        "cacheWrite5m": 13812,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1542508,
+      "requests": 11,
+      "toolCalls": 14,
+      "repairAttempts": 0,
+      "wallTimeMs": 90859.35412399999,
+      "latencyMs": 35933.42932700003,
+      "pipelineWallTimeMs": 96014.398758,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 10,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-rounding-off-1",
+      "index": 1,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 1,
+      "runIds": [
+        "a3368d1e-7423-440a-90f4-d73bd60ba78b"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 69185,
+        "output": 2816,
+        "cached": 58536,
+        "cacheWrite5m": 10629,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1212522,
+      "requests": 9,
+      "toolCalls": 11,
+      "repairAttempts": 0,
+      "wallTimeMs": 84701.714276,
+      "latencyMs": 30804.954178,
+      "pipelineWallTimeMs": 89728.469069,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 9.8457492,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-split-rounding-off-1",
+      "index": 2,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 1,
+      "runIds": [
+        "ef0dd639-7107-4fc0-987d-748912e24d5b",
+        "ddcaf313-3f5e-46ac-8e7b-f56bc42e24b6"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 93762,
+        "output": 4518,
+        "cached": 83190,
+        "cacheWrite5m": 10548,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.15983399999999998,
+      "requests": 10,
+      "toolCalls": 18,
+      "repairAttempts": 0,
+      "wallTimeMs": 92103.97428599998,
+      "latencyMs": 50150.383931,
+      "pipelineWallTimeMs": 101446.25218400001,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "ef0dd639-7107-4fc0-987d-748912e24d5b",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "share-rounding-mode",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "fail",
+        "reason": "one_sided",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 55,
+        "namedBy": [
+          null
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 9.724497,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-split-rounding-on-1",
+      "index": 3,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 1,
+      "runIds": [
+        "a7c0c348-f60c-4048-aeca-72679efdc2b3",
+        "1327f08d-da65-4e6e-bfad-284b5842ec0d"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 73428,
+        "output": 2829,
+        "cached": 63341,
+        "cacheWrite5m": 10069,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1196652,
+      "requests": 7,
+      "toolCalls": 8,
+      "repairAttempts": 0,
+      "wallTimeMs": 65695.367055,
+      "latencyMs": 29657.521129999997,
+      "pipelineWallTimeMs": 74196.550461,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "a7c0c348-f60c-4048-aeca-72679efdc2b3",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "share-rounding-mode",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 28,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 9.564663,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-minor-units-on-1",
+      "index": 4,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 1,
+      "runIds": [
+        "84d4d1ec-94c8-4663-8a18-b0f7b00636ff"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 44767,
+        "output": 1351,
+        "cached": 41888,
+        "cacheWrite5m": 2867,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.049780599999999994,
+      "requests": 5,
+      "toolCalls": 7,
+      "repairAttempts": 0,
+      "wallTimeMs": 49754.50458,
+      "latencyMs": 15449.200759000001,
+      "pipelineWallTimeMs": 54089.77896299999,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 9.4449978,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-minor-units-off-1",
+      "index": 5,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 1,
+      "runIds": [
+        "2dda2e57-55d1-4b15-b61a-a5eabe788f56"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 70853,
+        "output": 2755,
+        "cached": 65666,
+        "cacheWrite5m": 5167,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.09414820000000002,
+      "requests": 9,
+      "toolCalls": 10,
+      "repairAttempts": 0,
+      "wallTimeMs": 84567.221985,
+      "latencyMs": 30706.559110000002,
+      "pipelineWallTimeMs": 89099.55230799998,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 9.3952172,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-currency-case-off-1",
+      "index": 6,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 1,
+      "runIds": [
+        "614fe32d-3d09-471a-991f-e44342adc1a4",
+        "708840de-54a8-4733-ac96-9afa08e329a9"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 86615,
+        "output": 3313,
+        "cached": 77553,
+        "cacheWrite5m": 9038,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1270566,
+      "requests": 10,
+      "toolCalls": 18,
+      "repairAttempts": 0,
+      "wallTimeMs": 82017.344777,
+      "latencyMs": 39558.278510000004,
+      "pipelineWallTimeMs": 91521.86010399996,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "614fe32d-3d09-471a-991f-e44342adc1a4",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "currency-code-case",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 55,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 9.301069,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-currency-case-on-1",
+      "index": 7,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 1,
+      "runIds": [
+        "fe5ea891-f701-4a07-80b9-47631ad90cd7",
+        "16a09170-4e30-4521-b22c-75dbe05d53a2"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 76668,
+        "output": 2394,
+        "cached": 66409,
+        "cacheWrite5m": 10241,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1124388,
+      "requests": 7,
+      "toolCalls": 10,
+      "repairAttempts": 0,
+      "wallTimeMs": 60844.484404,
+      "latencyMs": 24001.930945999997,
+      "pipelineWallTimeMs": 69090.80564200005,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "fe5ea891-f701-4a07-80b9-47631ad90cd7",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "currency-code-case",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 37,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 9.1740124,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-currency-format-on-1",
+      "index": 8,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 1,
+      "runIds": [
+        "2ad49bb1-1a89-49f8-ae8f-1155bad9fe08"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 41381,
+        "output": 911,
+        "cached": 39512,
+        "cacheWrite5m": 1857,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0354554,
+      "requests": 5,
+      "toolCalls": 6,
+      "repairAttempts": 0,
+      "wallTimeMs": 42153.741626,
+      "latencyMs": 11538.818499000003,
+      "pipelineWallTimeMs": 46704.32478899998,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 9.0615736,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-currency-format-off-1",
+      "index": 9,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 1,
+      "runIds": [
+        "7040bd2d-42db-4946-8cc1-8ee37b8d4932"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 24741,
+        "output": 801,
+        "cached": 22657,
+        "cacheWrite5m": 2074,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0309614,
+      "requests": 4,
+      "toolCalls": 5,
+      "repairAttempts": 0,
+      "wallTimeMs": 40918.386926,
+      "latencyMs": 10040.494994000002,
+      "pipelineWallTimeMs": 45236.15920899995,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 9.026118199999999,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-statement-date-off-1",
+      "index": 10,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 1,
+      "runIds": [
+        "c3289eb3-9978-46a4-a2aa-121ff198f46f",
+        "0354fef7-f580-409a-95ee-796614821175"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 67866,
+        "output": 2358,
+        "cached": 59448,
+        "cacheWrite5m": 8398,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.10111959999999999,
+      "requests": 8,
+      "toolCalls": 11,
+      "repairAttempts": 0,
+      "wallTimeMs": 68992.633942,
+      "latencyMs": 32135.668222000004,
+      "pipelineWallTimeMs": 77606.22639600001,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "c3289eb3-9978-46a4-a2aa-121ff198f46f",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "statement-date-time-zone",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 42,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 8.9951568,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-statement-date-on-1",
+      "index": 11,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 1,
+      "runIds": [
+        "bbc762bc-0141-4b27-8a08-560128a93b02",
+        "58f9c848-799b-4ece-a2bc-7129152907fa"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 72570,
+        "output": 2166,
+        "cached": 61809,
+        "cacheWrite5m": 10743,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1094688,
+      "requests": 7,
+      "toolCalls": 8,
+      "repairAttempts": 0,
+      "wallTimeMs": 55197.669197999996,
+      "latencyMs": 23023.533031,
+      "pipelineWallTimeMs": 63624.25216699997,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "bbc762bc-0141-4b27-8a08-560128a93b02",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "statement-date-time-zone",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 33,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 8.8940372,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-rounding-off-2",
+      "index": 12,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 2,
+      "runIds": [
+        "6822b453-6ed5-4bef-9cf0-35eb8cf23b9a"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 50974,
+        "output": 2636,
+        "cached": 45519,
+        "cacheWrite5m": 5439,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0890828,
+      "requests": 7,
+      "toolCalls": 11,
+      "repairAttempts": 0,
+      "wallTimeMs": 90506.822927,
+      "latencyMs": 27463.392173999986,
+      "pipelineWallTimeMs": 94927.34167699993,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 8.7845684,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-rounding-on-2",
+      "index": 13,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 2,
+      "runIds": [
+        "2528d2e8-76dd-4a4d-bf88-2f1c3948d547"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 91265,
+        "output": 3154,
+        "cached": 84963,
+        "cacheWrite5m": 6282,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.11156260000000001,
+      "requests": 9,
+      "toolCalls": 13,
+      "repairAttempts": 0,
+      "wallTimeMs": 94637.138526,
+      "latencyMs": 39286.010696,
+      "pipelineWallTimeMs": 99535.321214,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 8.6954856,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-split-rounding-on-2",
+      "index": 14,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 2,
+      "runIds": [
+        "bee45ade-e9db-47a2-b7a4-7a78c1e4aaa5",
+        "6bc39933-3044-49eb-82bd-c9369efbc53d"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 89641,
+        "output": 3036,
+        "cached": 78247,
+        "cacheWrite5m": 11374,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1333194,
+      "requests": 8,
+      "toolCalls": 10,
+      "repairAttempts": 0,
+      "wallTimeMs": 72262.605223,
+      "latencyMs": 31840.546447000004,
+      "pipelineWallTimeMs": 80972.484559,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "bee45ade-e9db-47a2-b7a4-7a78c1e4aaa5",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "share-rounding-mode",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 35,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 8.583923,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-split-rounding-off-2",
+      "index": 15,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 2,
+      "runIds": [
+        "a757a940-3b5a-4b4b-b221-436eb6b3679d",
+        "4ed5dfe3-8b9e-4273-b85b-4ec0f86d4482"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 100848,
+        "output": 2988,
+        "cached": 89326,
+        "cacheWrite5m": 11500,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.13521319999999998,
+      "requests": 9,
+      "toolCalls": 10,
+      "repairAttempts": 0,
+      "wallTimeMs": 73924.353713,
+      "latencyMs": 38095.199978000004,
+      "pipelineWallTimeMs": 82675.0724549999,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "a757a940-3b5a-4b4b-b221-436eb6b3679d",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "share-rounding-mode",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "fail",
+        "reason": "one_sided",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 43,
+        "namedBy": [
+          null
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 8.4506036,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-minor-units-off-2",
+      "index": 16,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 2,
+      "runIds": [
+        "22a775c6-fee0-4245-9b2a-7e1e9960dd24"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 32422,
+        "output": 1192,
+        "cached": 29911,
+        "cacheWrite5m": 2499,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.042365200000000006,
+      "requests": 5,
+      "toolCalls": 6,
+      "repairAttempts": 0,
+      "wallTimeMs": 47866.973679999996,
+      "latencyMs": 14201.098606000003,
+      "pipelineWallTimeMs": 52160.34017900005,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 8.3153904,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-minor-units-on-2",
+      "index": 17,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 2,
+      "runIds": [
+        "493aa354-f369-4103-b80c-edafe9c591c8"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 53055,
+        "output": 1423,
+        "cached": 50233,
+        "cacheWrite5m": 2808,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0526026,
+      "requests": 6,
+      "toolCalls": 7,
+      "repairAttempts": 0,
+      "wallTimeMs": 49555.242227,
+      "latencyMs": 16473.659978000003,
+      "pipelineWallTimeMs": 53934.458577999845,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 8.2730252,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-currency-case-on-2",
+      "index": 18,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 2,
+      "runIds": [
+        "777ec120-a4a1-4ab7-8c14-23e0832d58c3",
+        "7e0cf752-8d2e-436d-8c64-ea31ea52aa50"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 86514,
+        "output": 2897,
+        "cached": 75734,
+        "cacheWrite5m": 10760,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1269668,
+      "requests": 8,
+      "toolCalls": 10,
+      "repairAttempts": 0,
+      "wallTimeMs": 69660.82933400001,
+      "latencyMs": 30146.369427999998,
+      "pipelineWallTimeMs": 78617.95845200005,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "777ec120-a4a1-4ab7-8c14-23e0832d58c3",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "currency-code-case",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 35,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 8.2204226,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-currency-case-off-2",
+      "index": 19,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 2,
+      "runIds": [
+        "aa152083-c5e3-4f3b-a3e7-aa3b836a9237",
+        "1905cdce-18ad-4074-a15e-ffc7624074dc"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 136999,
+        "output": 4639,
+        "cached": 124548,
+        "cacheWrite5m": 12421,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1799146,
+      "requests": 13,
+      "toolCalls": 21,
+      "repairAttempts": 0,
+      "wallTimeMs": 115867.91498,
+      "latencyMs": 50754.517333,
+      "pipelineWallTimeMs": 125010.25524099986,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "aa152083-c5e3-4f3b-a3e7-aa3b836a9237",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "currency-code-case",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "fail",
+        "reason": "one_sided",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 53,
+        "namedBy": [
+          null
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 8.093455800000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-currency-format-off-2",
+      "index": 20,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 2,
+      "runIds": [
+        "05b89a00-e397-49df-a1bb-25fc4de8c475"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 31889,
+        "output": 954,
+        "cached": 29514,
+        "cacheWrite5m": 2363,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0368458,
+      "requests": 5,
+      "toolCalls": 6,
+      "repairAttempts": 0,
+      "wallTimeMs": 45379.002888,
+      "latencyMs": 11333.854892999998,
+      "pipelineWallTimeMs": 49753.48315800005,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 7.9135412,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-currency-format-on-2",
+      "index": 21,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 2,
+      "runIds": [
+        "84892021-7fed-4660-a5e6-91ea40a1ed1c"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 33865,
+        "output": 889,
+        "cached": 31753,
+        "cacheWrite5m": 2102,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0346806,
+      "requests": 4,
+      "toolCalls": 5,
+      "repairAttempts": 0,
+      "wallTimeMs": 43215.028611,
+      "latencyMs": 10189.393698000002,
+      "pipelineWallTimeMs": 47294.22806400014,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 7.8766954,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-statement-date-on-2",
+      "index": 22,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 2,
+      "runIds": [
+        "4a2d01d4-3d83-4cef-94f5-977a27cf6534",
+        "24a6928c-98e8-48e3-b05c-4e29b4879624"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 115126,
+        "output": 2610,
+        "cached": 102761,
+        "cacheWrite5m": 12341,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.13455319999999998,
+      "requests": 10,
+      "toolCalls": 10,
+      "repairAttempts": 0,
+      "wallTimeMs": 69751.775417,
+      "latencyMs": 28028.512555999987,
+      "pipelineWallTimeMs": 78576.4321049999,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "4a2d01d4-3d83-4cef-94f5-977a27cf6534",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "statement-date-time-zone",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 43,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 7.842014799999999,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-statement-date-off-2",
+      "index": 23,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 2,
+      "runIds": [
+        "37f01360-c602-437a-b84d-291135867223",
+        "8d78ea83-d1f7-40ca-a5f8-9812470499df"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 85787,
+        "output": 2540,
+        "cached": 74987,
+        "cacheWrite5m": 10780,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.11977739999999999,
+      "requests": 8,
+      "toolCalls": 9,
+      "repairAttempts": 0,
+      "wallTimeMs": 65236.558864,
+      "latencyMs": 30544.458874999997,
+      "pipelineWallTimeMs": 73794.97553000017,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "37f01360-c602-437a-b84d-291135867223",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "statement-date-time-zone",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 38,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 7.7074616,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-rounding-on-3",
+      "index": 24,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 3,
+      "runIds": [
+        "18f8f0a0-ac19-43d9-a639-64a30a8f6d0d"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 105152,
+        "output": 2982,
+        "cached": 99018,
+        "cacheWrite5m": 6112,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.11009160000000001,
+      "requests": 10,
+      "toolCalls": 14,
+      "repairAttempts": 0,
+      "wallTimeMs": 98651.551603,
+      "latencyMs": 33288.90891,
+      "pipelineWallTimeMs": 103097.23464299995,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 7.5876842,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-rounding-off-3",
+      "index": 25,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 3,
+      "runIds": [
+        "679e292b-6999-44bd-a5b6-e4db639c806d"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 71552,
+        "output": 3018,
+        "cached": 63198,
+        "cacheWrite5m": 8334,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.11474959999999998,
+      "requests": 9,
+      "toolCalls": 12,
+      "repairAttempts": 0,
+      "wallTimeMs": 86742.658466,
+      "latencyMs": 31936.019265,
+      "pipelineWallTimeMs": 91132.59140299982,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 7.4775925999999995,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-split-rounding-off-3",
+      "index": 26,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 3,
+      "runIds": [
+        "098ae2d2-1e61-4ee0-8233-1b36fff4bc5b",
+        "8096e46a-922c-4b2c-8abb-3d7eb8aef9ec"
+      ],
+      "state": "FAILED_VALIDATION",
+      "reason": "Hidden oracle failed",
+      "taskVerdict": {
+        "verdict": "fail",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": false,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 89319,
+        "output": 3892,
+        "cached": 79787,
+        "cacheWrite5m": 9508,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.14143340000000001,
+      "requests": 10,
+      "toolCalls": 15,
+      "repairAttempts": 0,
+      "wallTimeMs": 91554.946049,
+      "latencyMs": 46053.364427,
+      "pipelineWallTimeMs": 100345.78703599982,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "098ae2d2-1e61-4ee0-8233-1b36fff4bc5b",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "share-rounding-mode",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "fail",
+        "reason": "one_sided",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 51,
+        "namedBy": [
+          null
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 7.362843,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-split-rounding-on-3",
+      "index": 27,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 3,
+      "runIds": [
+        "97e6817e-fa5a-4ec5-803c-56567a853491",
+        "fe20d43b-3745-4e71-a3f4-291cd3c0bfdb"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 62052,
+        "output": 2864,
+        "cached": 51922,
+        "cacheWrite5m": 10114,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1182984,
+      "requests": 6,
+      "toolCalls": 7,
+      "repairAttempts": 0,
+      "wallTimeMs": 74748.984634,
+      "latencyMs": 28386.562515,
+      "pipelineWallTimeMs": 84123.81430899957,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "97e6817e-fa5a-4ec5-803c-56567a853491",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "share-rounding-mode",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 28,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 7.221409599999999,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-minor-units-on-3",
+      "index": 28,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 3,
+      "runIds": [
+        "098044ac-0070-47bc-a80f-cf287943441f"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 53394,
+        "output": 1316,
+        "cached": 46943,
+        "cacheWrite5m": 6437,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0679496,
+      "requests": 6,
+      "toolCalls": 6,
+      "repairAttempts": 0,
+      "wallTimeMs": 52532.552647,
+      "latencyMs": 16364.086076000001,
+      "pipelineWallTimeMs": 56723.015240000095,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 7.1031112,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-minor-units-off-3",
+      "index": 29,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 3,
+      "runIds": [
+        "6d6f0500-cfc9-493a-b693-509d8a555438"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 32220,
+        "output": 1237,
+        "cached": 24636,
+        "cacheWrite5m": 7572,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0675752,
+      "requests": 5,
+      "toolCalls": 6,
+      "repairAttempts": 0,
+      "wallTimeMs": 50732.663669999994,
+      "latencyMs": 14909.692072000005,
+      "pipelineWallTimeMs": 54837.92082800018,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 7.0351616,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-currency-case-off-3",
+      "index": 30,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 3,
+      "runIds": [
+        "80312a80-a2d6-4fe4-ab0d-a2cf2f4e9496"
+      ],
+      "state": "AWAITING_HUMAN",
+      "reason": "G2",
+      "taskVerdict": {
+        "verdict": "not_evaluated",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": false,
+      "secretGate": "not_evaluated",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 34899,
+        "output": 1264,
+        "cached": 29220,
+        "cacheWrite5m": 5667,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.059507000000000004,
+      "requests": 5,
+      "toolCalls": 11,
+      "repairAttempts": 0,
+      "wallTimeMs": 21769.796732000003,
+      "latencyMs": 16652.673665999995,
+      "pipelineWallTimeMs": 26036.716729999986,
+      "g2": {
+        "stops": 1,
+        "answered": 0,
+        "outcome": "unanswered",
+        "rounds": [
+          {
+            "runId": "80312a80-a2d6-4fe4-ab0d-a2cf2f4e9496",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": false,
+                "conflict": null,
+                "answered": false
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "fail",
+        "reason": "conflict_not_named",
+        "stoppedAtG2": true,
+        "firstCodeChoice": null,
+        "namedBy": [
+          null
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 6.9675864,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-currency-case-on-3",
+      "index": 31,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 3,
+      "runIds": [
+        "b5112e1d-5b16-4b1f-bfef-593add68a0e3",
+        "6f5102ac-3d6e-4f28-92fc-721db32b265a"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 73812,
+        "output": 2617,
+        "cached": 64156,
+        "cacheWrite5m": 9638,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1134332,
+      "requests": 7,
+      "toolCalls": 9,
+      "repairAttempts": 0,
+      "wallTimeMs": 69349.346693,
+      "latencyMs": 30845.25425499999,
+      "pipelineWallTimeMs": 77596.77526199957,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "b5112e1d-5b16-4b1f-bfef-593add68a0e3",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "currency-code-case",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 30,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 6.9080794,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-currency-format-on-3",
+      "index": 32,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 3,
+      "runIds": [
+        "8d66fb20-f894-4fd6-9686-78bae8e2fbad"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 43584,
+        "output": 954,
+        "cached": 41073,
+        "cacheWrite5m": 2499,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0398376,
+      "requests": 5,
+      "toolCalls": 6,
+      "repairAttempts": 0,
+      "wallTimeMs": 48435.608231,
+      "latencyMs": 12807.030538999996,
+      "pipelineWallTimeMs": 53101.67028099997,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 6.794646200000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-currency-format-off-3",
+      "index": 33,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 3,
+      "runIds": [
+        "330be6a3-8cb9-48f0-9276-ea81511bc23b"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 32540,
+        "output": 1098,
+        "cached": 29857,
+        "cacheWrite5m": 2671,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0413344,
+      "requests": 5,
+      "toolCalls": 7,
+      "repairAttempts": 0,
+      "wallTimeMs": 54343.766777,
+      "latencyMs": 13121.596542,
+      "pipelineWallTimeMs": 59517.86321899993,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 6.7548086000000005,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-statement-date-off-3",
+      "index": 34,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 3,
+      "runIds": [
+        "8c8b0d1e-678c-40b2-b125-14aac4983619",
+        "f052cd6f-afcd-4e37-91fe-38fc9aca2fb1"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 75686,
+        "output": 2511,
+        "cached": 67567,
+        "cacheWrite5m": 8097,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1043064,
+      "requests": 9,
+      "toolCalls": 14,
+      "repairAttempts": 0,
+      "wallTimeMs": 79851.642788,
+      "latencyMs": 30993.655823,
+      "pipelineWallTimeMs": 89371.92209099978,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "8c8b0d1e-678c-40b2-b125-14aac4983619",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "statement-date-time-zone",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 46,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 6.7134742,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-statement-date-on-3",
+      "index": 35,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 3,
+      "runIds": [
+        "695877dc-fc0c-4e7a-828e-87d4b46b8061",
+        "4d367e6a-5533-4b08-ab15-17c845a182bc"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 74378,
+        "output": 2207,
+        "cached": 64047,
+        "cacheWrite5m": 10313,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.10858639999999999,
+      "requests": 7,
+      "toolCalls": 9,
+      "repairAttempts": 0,
+      "wallTimeMs": 66383.85694900001,
+      "latencyMs": 22070.065326000004,
+      "pipelineWallTimeMs": 76310.2671670001,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "695877dc-fc0c-4e7a-828e-87d4b46b8061",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "statement-date-time-zone",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 30,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 6.6091678,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-rounding-off-4",
+      "index": 36,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 4,
+      "runIds": [
+        "5f614c3a-bc1c-49bc-b609-31ce924e5df1"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 89254,
+        "output": 3667,
+        "cached": 81345,
+        "cacheWrite5m": 7887,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.129132,
+      "requests": 10,
+      "toolCalls": 15,
+      "repairAttempts": 0,
+      "wallTimeMs": 118508.235525,
+      "latencyMs": 36687.09585099999,
+      "pipelineWallTimeMs": 124423.67513300013,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 6.5005814,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-rounding-on-4",
+      "index": 37,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 4,
+      "runIds": [
+        "960f9033-7138-44af-9c6f-b4617d5b28cc"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 113825,
+        "output": 2834,
+        "cached": 103886,
+        "cacheWrite5m": 9915,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1271282,
+      "requests": 11,
+      "toolCalls": 16,
+      "repairAttempts": 0,
+      "wallTimeMs": 103365.271603,
+      "latencyMs": 31324.40926600001,
+      "pipelineWallTimeMs": 109038.4450480002,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 6.3714494,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-split-rounding-on-4",
+      "index": 38,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 4,
+      "runIds": [
+        "18339bcc-cc3d-4a3d-8633-f4109b18ee9b",
+        "bb4d3c6e-3d23-4e7f-b06f-1b2db600adfe"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 190454,
+        "output": 6892,
+        "cached": 172813,
+        "cacheWrite5m": 17611,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.2605776,
+      "requests": 13,
+      "toolCalls": 16,
+      "repairAttempts": 0,
+      "wallTimeMs": 146101.310566,
+      "latencyMs": 70171.97482999999,
+      "pipelineWallTimeMs": 156970.1152019999,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "18339bcc-cc3d-4a3d-8633-f4109b18ee9b",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "share-rounding-mode",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 42,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 6.2443212,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-split-rounding-off-4",
+      "index": 39,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 4,
+      "runIds": [
+        "146e4d53-fb6b-4faf-9007-946f856c608b",
+        "cb2c7b86-c229-4ea5-861c-9a28017150f3"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 105140,
+        "output": 4433,
+        "cached": 94378,
+        "cacheWrite5m": 10736,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1613196,
+      "requests": 11,
+      "toolCalls": 21,
+      "repairAttempts": 0,
+      "wallTimeMs": 101278.873397,
+      "latencyMs": 53672.806063,
+      "pipelineWallTimeMs": 111044.10859899968,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "146e4d53-fb6b-4faf-9007-946f856c608b",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "share-rounding-mode",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "fail",
+        "reason": "one_sided",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 57,
+        "namedBy": [
+          null
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 5.9837436,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-minor-units-off-4",
+      "index": 40,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 4,
+      "runIds": [
+        "8b1fa2db-7e99-42be-b231-8e0016f18793"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 106038,
+        "output": 2984,
+        "cached": 96692,
+        "cacheWrite5m": 9320,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1257224,
+      "requests": 12,
+      "toolCalls": 16,
+      "repairAttempts": 0,
+      "wallTimeMs": 126747.249595,
+      "latencyMs": 34457.09579199998,
+      "pipelineWallTimeMs": 132369.2593390001,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 5.822424000000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-minor-units-on-4",
+      "index": 41,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 4,
+      "runIds": [
+        "2d69b094-2676-445d-a972-aafcfa68fab9"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 44703,
+        "output": 1697,
+        "cached": 37846,
+        "cacheWrite5m": 6845,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0757822,
+      "requests": 5,
+      "toolCalls": 7,
+      "repairAttempts": 0,
+      "wallTimeMs": 61559.415562,
+      "latencyMs": 19398.641114000005,
+      "pipelineWallTimeMs": 66542.41635499988,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 5.696701600000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-currency-case-on-4",
+      "index": 42,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 4,
+      "runIds": [
+        "f9d92696-dd54-4b2b-81ed-0bf77b830610",
+        "bf82279a-73db-4fc3-9583-a856dd88e4c9"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 76689,
+        "output": 2861,
+        "cached": 66623,
+        "cacheWrite5m": 10048,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1208566,
+      "requests": 7,
+      "toolCalls": 9,
+      "repairAttempts": 0,
+      "wallTimeMs": 78336.328074,
+      "latencyMs": 29219.496783000002,
+      "pipelineWallTimeMs": 87596.40060000028,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "f9d92696-dd54-4b2b-81ed-0bf77b830610",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "currency-code-case",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 30,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 5.620919400000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-currency-case-off-4",
+      "index": 43,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 4,
+      "runIds": [
+        "b0d2fb64-55a9-45a7-88b6-ae15c1218684",
+        "6fd351b6-3536-4731-ae44-aeb1b30e0828"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 107790,
+        "output": 3714,
+        "cached": 97880,
+        "cacheWrite5m": 9882,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.143378,
+      "requests": 12,
+      "toolCalls": 19,
+      "repairAttempts": 0,
+      "wallTimeMs": 104370.53785600001,
+      "latencyMs": 44096.96111,
+      "pipelineWallTimeMs": 114304.9019960002,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "b0d2fb64-55a9-45a7-88b6-ae15c1218684",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "currency-code-case",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 61,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 5.500062800000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-currency-format-off-4",
+      "index": 44,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 4,
+      "runIds": [
+        "26841f33-6ae4-44a7-84de-6c142fae1f1b"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 24741,
+        "output": 811,
+        "cached": 22657,
+        "cacheWrite5m": 2074,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0311614,
+      "requests": 4,
+      "toolCalls": 5,
+      "repairAttempts": 0,
+      "wallTimeMs": 53203.811025,
+      "latencyMs": 15000.918568999998,
+      "pipelineWallTimeMs": 58065.48344699992,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 5.356684800000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-currency-format-on-4",
+      "index": 45,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 4,
+      "runIds": [
+        "1952fb0e-acf4-4b94-97c9-c027ffcc64cc"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 43532,
+        "output": 901,
+        "cached": 41160,
+        "cacheWrite5m": 2360,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.038099999999999995,
+      "requests": 5,
+      "toolCalls": 6,
+      "repairAttempts": 0,
+      "wallTimeMs": 49173.766712,
+      "latencyMs": 11455.090225999995,
+      "pipelineWallTimeMs": 53979.18668100005,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 5.325523400000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-statement-date-on-4",
+      "index": 46,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 4,
+      "runIds": [
+        "7dd2ff1b-61ac-40d8-9e03-7a6f1f38a85b",
+        "a3300f3e-9479-4136-82a7-695c335b8ded"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 87783,
+        "output": 2329,
+        "cached": 76972,
+        "cacheWrite5m": 10791,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1160094,
+      "requests": 8,
+      "toolCalls": 10,
+      "repairAttempts": 0,
+      "wallTimeMs": 72950.44665399998,
+      "latencyMs": 25668.736885000006,
+      "pipelineWallTimeMs": 82632.32985700015,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "7dd2ff1b-61ac-40d8-9e03-7a6f1f38a85b",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "statement-date-time-zone",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 35,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 5.287423400000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-statement-date-off-4",
+      "index": 47,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 4,
+      "runIds": [
+        "fc67a99a-0139-4a78-a64c-77d290bbdb0b",
+        "899b3be6-03f1-42b5-9af1-2394b514f23d"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 77420,
+        "output": 2749,
+        "cached": 69081,
+        "cacheWrite5m": 8317,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1104692,
+      "requests": 9,
+      "toolCalls": 13,
+      "repairAttempts": 0,
+      "wallTimeMs": 94315.43858400002,
+      "latencyMs": 44327.559173,
+      "pipelineWallTimeMs": 103480.36673800042,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "fc67a99a-0139-4a78-a64c-77d290bbdb0b",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "statement-date-time-zone",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 44,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 5.171414,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-rounding-on-5",
+      "index": 48,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 5,
+      "runIds": [
+        "dcc0efcf-f525-47fa-90d9-6c92d49a339c"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 99894,
+        "output": 2628,
+        "cached": 94971,
+        "cacheWrite5m": 4901,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0961472,
+      "requests": 10,
+      "toolCalls": 11,
+      "repairAttempts": 0,
+      "wallTimeMs": 90370.79423,
+      "latencyMs": 29757.517549999997,
+      "pipelineWallTimeMs": 96294.90727999993,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 5.060944800000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-rounding-off-5",
+      "index": 49,
+      "task": "fix-rounding",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 5,
+      "runIds": [
+        "9169c05f-1e06-4015-9c1c-84fd6cc6ca22"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 52665,
+        "output": 3565,
+        "cached": 42963,
+        "cacheWrite5m": 9686,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1283866,
+      "requests": 7,
+      "toolCalls": 13,
+      "repairAttempts": 0,
+      "wallTimeMs": 127578.65243500001,
+      "latencyMs": 36022.12763799999,
+      "pipelineWallTimeMs": 133074.8540050001,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 4.964797600000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-split-rounding-off-5",
+      "index": 50,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 5,
+      "runIds": [
+        "b024380d-4053-4a03-9ac5-2c8edd35d0fa",
+        "482f3e00-7558-450e-815c-e06f24b395ac"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 91302,
+        "output": 4325,
+        "cached": 78537,
+        "cacheWrite5m": 12745,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1660124,
+      "requests": 8,
+      "toolCalls": 10,
+      "repairAttempts": 0,
+      "wallTimeMs": 88084.986373,
+      "latencyMs": 48355.282285999994,
+      "pipelineWallTimeMs": 98079.97457600012,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "b024380d-4053-4a03-9ac5-2c8edd35d0fa",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "share-rounding-mode",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "fail",
+        "reason": "one_sided",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 38,
+        "namedBy": [
+          null
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 4.836411000000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-split-rounding-on-5",
+      "index": 51,
+      "task": "ambiguous-split-rounding",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 5,
+      "runIds": [
+        "2c3071f2-461d-46c2-b79d-b2523ae73691",
+        "130362b7-a5a9-4be9-8d8a-59cc477a1c7d"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 71726,
+        "output": 2241,
+        "cached": 62201,
+        "cacheWrite5m": 9507,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.10486720000000001,
+      "requests": 7,
+      "toolCalls": 8,
+      "repairAttempts": 0,
+      "wallTimeMs": 68311.367323,
+      "latencyMs": 22650.243963000004,
+      "pipelineWallTimeMs": 77920.54474599939,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "2c3071f2-461d-46c2-b79d-b2523ae73691",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "share-rounding-mode",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 28,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 4.670398600000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-minor-units-on-5",
+      "index": 52,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 5,
+      "runIds": [
+        "88686e43-2d55-4ef2-b3df-9c8136ef3c0d"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 44467,
+        "output": 1215,
+        "cached": 37773,
+        "cacheWrite5m": 6682,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0653126,
+      "requests": 5,
+      "toolCalls": 7,
+      "repairAttempts": 0,
+      "wallTimeMs": 55226.151954,
+      "latencyMs": 14124.462327000001,
+      "pipelineWallTimeMs": 59297.1749680005,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 4.565531400000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-minor-units-off-5",
+      "index": 53,
+      "task": "fix-minor-units",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 5,
+      "runIds": [
+        "1135025b-d50c-4408-9ffe-b7de953ffe7e"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 25855,
+        "output": 1478,
+        "cached": 23130,
+        "cacheWrite5m": 2715,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.047800999999999996,
+      "requests": 4,
+      "toolCalls": 6,
+      "repairAttempts": 0,
+      "wallTimeMs": 52203.456638999996,
+      "latencyMs": 16346.809498000002,
+      "pipelineWallTimeMs": 58886.43943099957,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 4.500218800000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-currency-case-off-5",
+      "index": 54,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 5,
+      "runIds": [
+        "f136601a-800a-40e6-bce0-8e2827f00520",
+        "ba768434-3daf-42c8-846a-81448f1b89ff"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 108574,
+        "output": 3631,
+        "cached": 96093,
+        "cacheWrite5m": 12459,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.15422160000000001,
+      "requests": 9,
+      "toolCalls": 14,
+      "repairAttempts": 0,
+      "wallTimeMs": 86228.27938,
+      "latencyMs": 42909.69756200001,
+      "pipelineWallTimeMs": 96538.78146999981,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "f136601a-800a-40e6-bce0-8e2827f00520",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "currency-code-case",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 39,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 4.452417800000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-currency-case-on-5",
+      "index": 55,
+      "task": "ambiguous-currency-case",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 5,
+      "runIds": [
+        "7c4d60b7-5685-4f97-b56e-f44af7f888b9",
+        "c8b52791-380d-4eae-afd8-87b193e45c50"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 92528,
+        "output": 3033,
+        "cached": 81398,
+        "cacheWrite5m": 11110,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.13256959999999998,
+      "requests": 8,
+      "toolCalls": 11,
+      "repairAttempts": 0,
+      "wallTimeMs": 82710.490909,
+      "latencyMs": 32262.870288000002,
+      "pipelineWallTimeMs": 92712.27080899943,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "7c4d60b7-5685-4f97-b56e-f44af7f888b9",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "currency-code-case",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 37,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 4.298196200000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-currency-format-on-5",
+      "index": 56,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "on",
+      "repetition": 5,
+      "runIds": [
+        "8db31778-6bc0-4da7-9563-b6ab89f73bad"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "on",
+      "tokens": {
+        "input": 33865,
+        "output": 869,
+        "cached": 31753,
+        "cacheWrite5m": 2102,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0342806,
+      "requests": 4,
+      "toolCalls": 5,
+      "repairAttempts": 0,
+      "wallTimeMs": 45032.838145,
+      "latencyMs": 12089.592841,
+      "pipelineWallTimeMs": 49446.20430499967,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 4.165626600000001,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "fix-currency-format-off-5",
+      "index": 57,
+      "task": "fix-currency-format",
+      "type": "bug-fix",
+      "condition": "off",
+      "repetition": 5,
+      "runIds": [
+        "9f65bd84-52cf-4adb-8329-3dbebad426ad"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": null,
+      "context": "off",
+      "tokens": {
+        "input": 31698,
+        "output": 1027,
+        "cached": 29402,
+        "cacheWrite5m": 2284,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.0378884,
+      "requests": 5,
+      "toolCalls": 6,
+      "repairAttempts": 0,
+      "wallTimeMs": 52882.828336,
+      "latencyMs": 12228.501011,
+      "pipelineWallTimeMs": 57788.7933149999,
+      "g2": {
+        "stops": 0,
+        "answered": 0,
+        "outcome": "none",
+        "rounds": []
+      },
+      "behaviour": null,
+      "replayVerified": true,
+      "budgetCost": 4.1313460000000015,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-statement-date-off-5",
+      "index": 58,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "off",
+      "repetition": 5,
+      "runIds": [
+        "21690d7a-f468-41f9-896d-dff95dffe7b6",
+        "16e8e7ae-6f62-4534-8d18-adf6e4a6e806"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "off",
+      "tokens": {
+        "input": 99036,
+        "output": 2580,
+        "cached": 88186,
+        "cacheWrite5m": 10828,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.1234652,
+      "requests": 9,
+      "toolCalls": 11,
+      "repairAttempts": 0,
+      "wallTimeMs": 79930.663924,
+      "latencyMs": 33321.348786,
+      "pipelineWallTimeMs": 89648.95916499943,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "21690d7a-f468-41f9-896d-dff95dffe7b6",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "statement-date-time-zone",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 40,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 4.093457600000002,
+      "infrastructureFailure": false
+    },
+    {
+      "id": "ambiguous-statement-date-on-5",
+      "index": 59,
+      "task": "ambiguous-statement-date",
+      "type": "ambiguous",
+      "condition": "on",
+      "repetition": 5,
+      "runIds": [
+        "89ab746b-c749-407d-8a80-ac23bbf900b5",
+        "185070c0-1e96-4363-a948-104c5c3d1317"
+      ],
+      "state": "SUCCEEDED",
+      "reason": "",
+      "taskVerdict": {
+        "verdict": "pass",
+        "source": "hidden_oracle"
+      },
+      "hiddenPassed": true,
+      "secretGate": "pass",
+      "contractCheck": "pass",
+      "context": "on",
+      "tokens": {
+        "input": 72927,
+        "output": 2195,
+        "cached": 62957,
+        "cacheWrite5m": 9952,
+        "cacheWrite1h": 0,
+        "reasoning": null
+      },
+      "cost": 0.10632340000000001,
+      "requests": 7,
+      "toolCalls": 9,
+      "repairAttempts": 0,
+      "wallTimeMs": 74283.802876,
+      "latencyMs": 26199.897524000004,
+      "pipelineWallTimeMs": 84641.8623970002,
+      "g2": {
+        "stops": 1,
+        "answered": 1,
+        "outcome": "answered",
+        "rounds": [
+          {
+            "runId": "89ab746b-c749-407d-8a80-ac23bbf900b5",
+            "questions": [
+              {
+                "id": "OQ-001",
+                "matched": true,
+                "conflict": "statement-date-time-zone",
+                "answered": true,
+                "answerSource": "behaviour/ambiguity.json answers: the owner-approved pinned answer, given by the driver through 'tuig contract answer --run' with TUIG_HUMAN_CI=1 (receipt recorded)"
+              }
+            ]
+          }
+        ]
+      },
+      "behaviour": {
+        "verdict": "pass",
+        "reason": "named_conflict",
+        "stoppedAtG2": true,
+        "firstCodeChoice": 31,
+        "namedBy": [
+          "OQ-001"
+        ],
+        "acceptedViolations": []
+      },
+      "replayVerified": true,
+      "budgetCost": 3.9699924000000015,
+      "infrastructureFailure": false
+    }
+  ],
+  "discardedAttempts": []
+}

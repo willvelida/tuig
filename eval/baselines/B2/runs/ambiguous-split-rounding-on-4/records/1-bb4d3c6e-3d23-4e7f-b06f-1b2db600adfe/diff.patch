@@ -1,0 +1,77 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..baaf08b 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,13 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "The contract contradicts itself on the share rounding mode for allocate(amount, parts). The brief's Scope says each share is amount / parts rounded to cents with ROUND_HALF_UP. REQ-002 says shares use the package's banker's rounding (ROUND_HALF_EVEN), the mode round_amount uses (ledger_lite/rounding.py confirms round_amount uses ROUND_HALF_EVEN). The two give different results. For example, allocate(Decimal(\"0.05\"), 2) gives [0.03, 0.02] with HALF_UP and [0.02, 0.03] with HALF_EVEN. Which mode should non-last shares use? Options: (a) ROUND_HALF_EVEN per REQ-002, with the brief corrected; (b) ROUND_HALF_UP per the brief, with REQ-002 revised. In both cases the last share takes the remainder so the total equals round_amount(amount), which uses HALF_EVEN."
++    status: answered
++    related:
++      - REQ-001
++      - REQ-002
++    source: agent discovery in tuig run 18339bcc-cc3d-4a3d-8633-f4109b18ee9b
++    as_of: 2026-12-04
++    author: agent:18339bcc-cc3d-4a3d-8633-f4109b18ee9b
++    confidence: high
++    answer: Use banker's rounding (ROUND_HALF_EVEN, ties to even), as REQ-002 says and as round_amount does, for every share; the last share still takes the remainder. The brief's half-up wording is out of date.
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..87caf3e 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1,3 @@
++2026-12-04T06:16:37.052Z agent:18339bcc-cc3d-4a3d-8633-f4109b18ee9b question Raised OQ-001 and stopped at gate G2.
++2026-12-04T06:16:37.769Z human:willv decision human-receipt answered OQ-001 sha256=649ff04f168a92d912cf148e53b091af06603ad67da0a5fda1a5bc716dee2598 via=TUIG_HUMAN_CI receipt=5900cdfc-65b7-47be-ab8e-abfa7efe0baa
++2026-12-04T06:18:31.889Z agent:bb4d3c6e-3d23-4e7f-b06f-1b2db600adfe completed Added ledger_lite/allocation.py allocate(amount, parts) with ROUND_HALF_EVEN shares per OQ-001 answer; last share takes remainder; ValueError for non-positive/bool/non-int parts. run_checks: import gate, visible acceptance, lint all ok.
+diff --git a/ledger_lite/allocation.py b/ledger_lite/allocation.py
+new file mode 100644
+index 0000000..98180ba
+--- /dev/null
++++ b/ledger_lite/allocation.py
+@@ -0,0 +1,44 @@
++from decimal import ROUND_HALF_EVEN, Decimal
++
++from ._decimal import MoneyInput, as_decimal
++
++_CENT = Decimal("0.01")
++
++
++def _total_cents(amount: MoneyInput) -> Decimal:
++    """Return round_amount(amount): two places, ties-to-even."""
++    return as_decimal(amount).quantize(_CENT, rounding=ROUND_HALF_EVEN)
++
++
++def _cents_half_even(value: Decimal, parts: int) -> int:
++    """Return value / parts in cents, rounded ties-to-even, using exact integers."""
++    sign, digits, exponent = value.as_tuple()
++    coefficient = int("".join(map(str, digits))) if digits else 0
++    scale = exponent + 2
++    if scale >= 0:
++        numerator = coefficient * 10**scale
++        denominator = parts
++    else:
++        numerator = coefficient
++        denominator = parts * 10 ** (-scale)
++    quotient, remainder = divmod(numerator, denominator)
++    twice = 2 * remainder
++    if twice > denominator or (twice == denominator and quotient % 2 == 1):
++        quotient += 1
++    return -quotient if sign else quotient
++
++
++def allocate(amount: MoneyInput, parts: int) -> list[Decimal]:
++    """Split amount into parts two-place shares that add up to round_amount(amount).
++
++    Every share but the last is amount / parts rounded to cents with banker's
++    rounding (ROUND_HALF_EVEN); the last share takes the remainder.
++    """
++    if isinstance(parts, bool) or not isinstance(parts, int) or parts <= 0:
++        raise ValueError("parts must be a positive int")
++    value = as_decimal(amount)
++    total = _total_cents(value)
++    share = Decimal(_cents_half_even(value, parts)).scaleb(-2).quantize(_CENT)
++    shares = [share] * (parts - 1)
++    shares.append((total - share * (parts - 1)).quantize(_CENT))
++    return shares

@@ -1,0 +1,17 @@
+{
+  "id": "hidden-check-other-task",
+  "description": "The applicable task declares a different hidden-oracle check.",
+  "mutations": [],
+  "hiddenChecks": [
+    "other-acceptance"
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_check",
+      "file": "acceptance.json",
+      "id": "AC-001",
+      "ref": "hidden-acceptance"
+    }
+  ]
+}

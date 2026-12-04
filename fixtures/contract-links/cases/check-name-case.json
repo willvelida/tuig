@@ -1,0 +1,21 @@
+{
+  "id": "check-name-case",
+  "description": "Check names are case-sensitive.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/acceptance.json",
+      "search": "\"checks\": [\"lint\"]",
+      "replace": "\"checks\": [\"Lint\"]"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_check",
+      "file": "acceptance.json",
+      "id": "AC-002",
+      "ref": "Lint"
+    }
+  ]
+}

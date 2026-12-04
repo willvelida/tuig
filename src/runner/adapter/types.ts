@@ -56,4 +56,9 @@ export type ModelConfig = {
   timeoutMs?: number;
   maxOutputTokens?: number;
   effort?: 'low' | 'medium' | 'high';
+  /**
+   * Anthropic prompt caching (ADR 0059): when true, the native adapter adds cache_control
+   * breakpoints to the stable prefix and the latest turn. Off unless set; other adapters ignore it.
+   */
+  promptCaching?: boolean;
 };

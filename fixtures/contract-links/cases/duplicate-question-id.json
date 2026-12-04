@@ -1,0 +1,20 @@
+{
+  "id": "duplicate-question-id",
+  "description": "Two open questions share an ID.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/open-questions.yaml",
+      "search": "  - id: OQ-002",
+      "replace": "  - id: OQ-001"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "duplicate_id",
+      "file": "open-questions.yaml",
+      "id": "OQ-001"
+    }
+  ]
+}

@@ -12,8 +12,14 @@ export const STATES = [
   'STUCK',
   'CANCELLED',
   'ERROR',
+  'AWAITING_HUMAN',
 ] as const;
 export type State = (typeof STATES)[number];
+/**
+ * AWAITING_HUMAN (ADR 0052) ends a run that stopped at gate G2 through a blocking ask_question
+ * call. It is terminal for this run record; `tuig run --resume` continues it once a human has
+ * answered every question the run raised (ADR 0053).
+ */
 export const TERMINAL = new Set<State>([
   'SUCCEEDED',
   'FAILED_VALIDATION',
@@ -22,6 +28,7 @@ export const TERMINAL = new Set<State>([
   'STUCK',
   'CANCELLED',
   'ERROR',
+  'AWAITING_HUMAN',
 ]);
 export const EVENTS = [
   'start',
@@ -39,6 +46,7 @@ export const EVENTS = [
   'stuck',
   'cancel',
   'error',
+  'await_human',
 ] as const;
 export type StateEvent = (typeof EVENTS)[number];
 const table: Partial<Record<State, Partial<Record<StateEvent, State>>>> = {
@@ -55,6 +63,7 @@ const exits: Partial<Record<StateEvent, State>> = {
   stuck: 'STUCK',
   cancel: 'CANCELLED',
   error: 'ERROR',
+  await_human: 'AWAITING_HUMAN',
 };
 export function transition(state: State, event: StateEvent): State {
   if (TERMINAL.has(state)) throw new Error('Terminal states cannot transition.');

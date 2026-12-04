@@ -7,6 +7,7 @@ import { Ajv } from 'ajv';
 import { guard, b1Fixture, b1Plan } from '../scripts/measure-stage3-b1.mjs';
 import { compare, generate } from '../scripts/compare-baselines.mjs';
 import { assemble } from '../dist/runner/context.js';
+import { TOOL_DEFINITIONS } from '../dist/runner/tools/index.js';
 
 test('B1 plan, config and initial prompt differ from frozen B0 only by ADR 0044 deltas', () => {
   const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -120,6 +121,11 @@ test('B1 plan, config and initial prompt differ from frozen B0 only by ADR 0044 
         required: ['subcommand', 'args'],
         additionalProperties: false,
       }),
+    );
+    // Step 4.4 (approved enumeration exception): the four contract tools are always offered.
+    const contractTools = ['contract_propose', 'ask_question', 'record_assumption', 'log_progress'];
+    schemas.push(
+      ...contractTools.map((name) => TOOL_DEFINITIONS.find((tool) => tool.function.name === name)),
     );
     const expectedSystem = system
       .replace(

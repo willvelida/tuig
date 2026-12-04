@@ -1,0 +1,2 @@
+2026-12-01T04:00:00Z human:owner started Drafted the brief.
+2026-12-01 04:10 agent:tuig note Missing the UTC timestamp format.

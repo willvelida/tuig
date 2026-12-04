@@ -1,0 +1,20 @@
+{
+  "id": "feature-requirement-unmatched-if",
+  "description": "An IF clause without THEN is not EARS.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": "WHEN a user requests a month THE SYSTEM SHALL return",
+      "replace": "IF a user requests a month THE SYSTEM SHALL return"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "ears_required",
+      "file": "requirements.yaml",
+      "id": "REQ-001"
+    }
+  ]
+}

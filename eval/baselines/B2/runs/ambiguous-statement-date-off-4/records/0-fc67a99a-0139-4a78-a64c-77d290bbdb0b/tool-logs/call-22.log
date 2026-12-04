@@ -1,0 +1,4 @@
+./tests-visible/test_feature.py:1:from datetime import datetime, timedelta, timezone
+./tests-visible/test_feature.py:12:        datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc),
+./tests-visible/test_feature.py:13:        datetime(2026, 12, 3, 14, 0, tzinfo=timezone(timedelta(hours=2))),
+./README.md:5:The base library is correct. Each task setup injects exactly one bug into a fresh copy and installs its visible regression. Hidden oracles and reference solutions must stay outside the agent workspace. Install pinned development tools from requirements-dev.txt in an isolated environment. Do not run task benchmarks until the human approves their oracles.

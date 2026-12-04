@@ -1,0 +1,22 @@
+{
+  "id": "receipt-statement-edited",
+  "description": "An accepted requirement's statement is edited after the human receipt.",
+  "receipts": { "after": 0 },
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": "statement: Empty months return only the header row.",
+      "replace": "statement: Empty months return every row."
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "unreceipted_acceptance",
+      "file": "requirements.yaml",
+      "id": "REQ-002",
+      "message": "accepted requirement content changed after the human receipt; a human must review it and run tuig contract accept REQ-002"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "accepted-without-criterion",
+  "description": "A proposed requirement with no criterion is accepted.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": "    status: proposed\n    source: review call",
+      "replace": "    status: accepted\n    source: review call"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "uncovered_requirement",
+      "file": "requirements.yaml",
+      "id": "REQ-004"
+    }
+  ]
+}

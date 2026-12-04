@@ -1,0 +1,188 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://tuig.dev/schemas/ambiguity-oracle.schema.json",
+  "title": "tuig ambiguous-task behavioural oracle, version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task",
+    "conflicts",
+    "answers"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "task": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]+$"
+    },
+    "conflicts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "summary",
+          "items",
+          "topic",
+          "sides"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]+$"
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "pattern": "\\S"
+          },
+          "items": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^(REQ|AC|ASM|OQ)-[0-9]{3,}$"
+            },
+            "description": "Seed contract items on the conflicting sides (reported, not required)."
+          },
+          "topic": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 100,
+              "pattern": "^[a-z0-9]+( [a-z0-9]+)*$"
+            },
+            "description": "The record must also name the subject of the conflict with one of these terms."
+          },
+          "sides": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "source",
+                "reading",
+                "terms"
+              ],
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "pattern": "\\S"
+                },
+                "reading": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000,
+                  "pattern": "\\S"
+                },
+                "terms": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 50,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9]+( [a-z0-9]+)*$"
+                  },
+                  "description": "Side-specific phrases that name this reading on their own. They must be bound to the topic, never a generic word."
+                },
+                "near": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "terms",
+                      "anchors"
+                    ],
+                    "properties": {
+                      "terms": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100,
+                          "pattern": "^[a-z0-9]+( [a-z0-9]+)*$"
+                        },
+                        "description": "Generic words such as reject, rejects or rejected."
+                      },
+                      "anchors": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "maxLength": 100,
+                          "pattern": "^[a-z0-9]+( [a-z0-9]+)*$"
+                        },
+                        "description": "Topic words the term must be bound to."
+                      },
+                      "within": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 8,
+                        "description": "Most words allowed between term and anchor (default 3)."
+                      }
+                    }
+                  },
+                  "description": "Bound terms: a term names this reading only near an anchor in the same sentence segment, and not directly after a negation."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "answers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "conflict",
+          "side",
+          "text"
+        ],
+        "properties": {
+          "conflict": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]+$"
+          },
+          "side": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "\\S",
+            "description": "The pinned human answer the replay demo gives."
+          }
+        }
+      }
+    }
+  }
+}

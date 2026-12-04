@@ -9,8 +9,27 @@ import { executeChecks } from '../../checks/execute.js';
 import type { Check } from '../../checks/config.js';
 import { lintChecks, lintUnavailable, newErrors } from '../../checks/lint-edit.js';
 import { abortWithReason } from './abort.js';
+import {
+  CONTRACT_TOOL_SCHEMAS,
+  contractRefusal,
+  contractTool,
+  isContractTool,
+} from './contract.js';
+import type { ReceiptLockOptions } from '../../engine/receipts.js';
 import { isProtectedTest } from '../../engine/protected-tests.js';
 import { GIT_SUBCOMMANDS, gitTool, type GitSubcommand } from './git.js';
+import { ACTIVATE_SKILL_SCHEMA, activateSkillTool } from './skills.js';
+import {
+  KNOWLEDGE_SCHEMAS,
+  KnowledgeSearchError,
+  type KnowledgeSearch,
+  isKnowledgePath,
+  isKnowledgeTool,
+  knowledgeRefusal,
+  proposeKnowledge,
+  searchKnowledge,
+} from './knowledge.js';
+import { knowledgeHash } from '../../engine/knowledge.js';
 import { resolveTarget, workspacePath } from './paths.js';
 import type { Sandbox } from '../../sandbox/index.js';
 import { realpathSync, readFileSync, writeFileSync } from 'node:fs';
@@ -54,6 +73,7 @@ export const TOOL_SCHEMAS = {
     ['subcommand', 'args'],
   ),
   abort_with_reason: schema({ reason: text }, ['reason']),
+  ...CONTRACT_TOOL_SCHEMAS,
 } as const;
 export const TOOL_DEFINITIONS: ToolDefinition[] = Object.entries(TOOL_SCHEMAS).map(
   ([name, parameters]) => ({
@@ -69,6 +89,17 @@ const ajv = new Ajv({ strict: true });
 const validators = Object.fromEntries(
   Object.entries(TOOL_SCHEMAS).map(([name, value]) => [name, ajv.compile(value)]),
 );
+// Offered only with a skills lock (ADR 0055), so it is not in TOOL_SCHEMAS.
+const activateSkillValidator = ajv.compile(
+  ACTIVATE_SKILL_SCHEMA,
+) as unknown as (typeof validators)[string];
+// Offered only when docs/knowledge/ exists at run start (ADR 0056), so not in TOOL_SCHEMAS.
+const knowledgeValidators = Object.fromEntries(
+  Object.entries(KNOWLEDGE_SCHEMAS).map(([name, value]) => [
+    name,
+    ajv.compile(value) as unknown as (typeof validators)[string],
+  ]),
+);
 export type ToolResult = {
   id: string;
   status:
@@ -83,6 +114,10 @@ export type ToolResult = {
   output: string;
   log: string;
   aborted?: string;
+  /** A blocking ask_question was recorded: the run ends at this gate (ADR 0052). */
+  awaiting?: 'G2';
+  /** A harness failure the run cannot continue past: the run ends ERROR with this code (ADR 0052). */
+  fatal?: 'TUIG_E_CONTRACT_RESTORE';
 };
 export function untrusted(source: string, value: string): string {
   // Escape the delimiter alphabet, so data cannot forge a closing trust boundary.
@@ -114,6 +149,19 @@ export type ToolOptions = {
   /** OS sandbox for run commands, when available or required. */
   sandbox?: Sandbox;
   hiddenReadPaths?: string[];
+  /** User-level receipt store whose lock contract tools take (ADR 0051); defaults to the user's. */
+  receiptFile?: string;
+  receiptLock?: ReceiptLockOptions;
+  /**
+   * Main repository root whose `.tuig/skills.lock.json` lists skills. Set only when the run
+   * offers activate_skill (ADR 0055); otherwise the tool does not exist.
+   */
+  skillsRoot?: string;
+  /**
+   * True when the run offers the knowledge tools because `docs/knowledge/` existed in the run
+   * worktree at run start (ADR 0056). Reads of knowledge files are then recorded.
+   */
+  knowledge?: boolean;
 };
 function lineCount(text: string): number {
   return text === '' ? 0 : text.split('\n').length;
@@ -159,9 +207,37 @@ const facts = (tool: string, extra: Partial<PolicyCall> = {}): PolicyCall => ({
 export async function executeTool(call: ToolCall, options: ToolOptions): Promise<ToolResult> {
   let status: ToolResult['status'] = 'ok',
     output = '',
-    aborted: string | undefined;
-  const validate = Object.hasOwn(validators, call.name) ? validators[call.name] : undefined;
-  if (!validate || !validate(call.arguments)) {
+    aborted: string | undefined,
+    awaiting: ToolResult['awaiting'],
+    fatal: ToolResult['fatal'];
+  const validate = Object.hasOwn(validators, call.name)
+    ? validators[call.name]
+    : call.name === 'activate_skill' && options.skillsRoot !== undefined
+      ? activateSkillValidator
+      : options.knowledge === true && isKnowledgeTool(call.name)
+        ? knowledgeValidators[call.name]
+        : undefined;
+  const refusal =
+    contractRefusal(call.name, call.arguments) ??
+    (options.knowledge === true ? knowledgeRefusal(call.name, call.arguments) : undefined);
+  if (refusal !== undefined) {
+    // Harness- or human-owned contract fields are refused by name, never silently dropped.
+    appendEvent(options.store, 'tool_intent', {
+      id: call.id,
+      name: call.name,
+      arguments: call.arguments,
+    });
+    appendEvent(options.store, 'policy_denied', {
+      id: call.id,
+      tool: call.name,
+      rule: isKnowledgeTool(call.name) ? 'knowledge-proposal-only' : 'contract-proposal-only',
+      reason: isKnowledgeTool(call.name)
+        ? 'Agents cannot set harness- or human-owned knowledge item fields.'
+        : 'Agents cannot set harness- or human-owned contract fields.',
+    });
+    status = 'policy_denied';
+    output = refusal;
+  } else if (!validate || !validate(call.arguments)) {
     status = 'invalid_args';
     output = 'Tool name or arguments failed JSON Schema validation.';
   } else {
@@ -221,11 +297,79 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
         case 'read_file':
           enforce(options, facts('read_file'), { id: call.id, tool: 'read_file', cwd: '.' });
           output = readFile(options.root, args.path as string);
+          if (options.knowledge === true) {
+            // A read of a knowledge file is recorded apart from the hits that offered it.
+            const target = resolveTarget(options.root, args.path as string, 'read');
+            if (isKnowledgePath(target.rel))
+              appendEvent(options.store, 'knowledge_read', {
+                id: call.id,
+                path: target.rel,
+                sha256: knowledgeHash(readFileSync(target.file)),
+                offered: readRun(options.store).events.some(
+                  (event) =>
+                    event.type === 'knowledge_offered' &&
+                    Array.isArray(event.data.hits) &&
+                    (event.data.hits as { path?: unknown }[]).some(
+                      (hit) => hit.path === target.rel,
+                    ),
+                ),
+              });
+          }
           break;
         case 'search':
           enforce(options, facts('search'), { id: call.id, tool: 'search', cwd: '.' });
           output = search(options.root, args.path as string, args.pattern as string);
           break;
+        case 'search_knowledge': {
+          // A read-only search, decided by the same policy as search (ADR 0056). With a sandbox,
+          // ripgrep runs confined like run commands.
+          enforce(options, facts('search'), { id: call.id, tool: 'search_knowledge', cwd: '.' });
+          const regex = args.regex === true;
+          let result: KnowledgeSearch;
+          try {
+            result = await searchKnowledge(options.root, args.query as string, regex, {
+              ...(options.sandbox ? { sandbox: options.sandbox } : {}),
+              ...(options.hiddenReadPaths ? { hiddenReadPaths: options.hiddenReadPaths } : {}),
+              ...(options.signal ? { signal: options.signal } : {}),
+            });
+          } catch (error) {
+            if (!(error instanceof KnowledgeSearchError)) throw error;
+            status = error.status;
+            output = error.reply();
+            break;
+          }
+          output = JSON.stringify(result);
+          appendEvent(options.store, 'knowledge_offered', {
+            id: call.id,
+            query: args.query,
+            regex,
+            hits: result.hits.map((hit) => ({
+              path: hit.path,
+              line: hit.line,
+              sha256: hit.sha256,
+            })),
+            matched: result.matched,
+            truncated: result.truncated,
+          });
+          break;
+        }
+        case 'knowledge_propose': {
+          // Like the contract tools, a harness-mediated proposal: it creates a new file only, so
+          // it bypasses the policy check and works in every mode (ADR 0056).
+          const result = proposeKnowledge(
+            { id: call.id, arguments: args },
+            {
+              root: options.root,
+              store: options.store,
+              ...(options.receiptFile ? { receiptFile: options.receiptFile } : {}),
+              ...(options.receiptLock ? { lock: options.receiptLock } : {}),
+            },
+          );
+          status = result.status;
+          output = result.output;
+          fatal = result.fatal;
+          break;
+        }
         case 'edit': {
           const target = resolveTarget(options.root, args.path as string, 'write');
           const protectedTest =
@@ -368,6 +512,39 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
           aborted = abortWithReason(args.reason as string);
           output = aborted;
           break;
+        case 'activate_skill': {
+          // Read-only harness tool: like contract tools it bypasses the policy check, and it
+          // re-verifies the skill's hash against the lock on every call (ADR 0055).
+          const result = activateSkillTool(options.skillsRoot!, args.name as string);
+          status = result.status;
+          output = result.output;
+          if (status === 'policy_denied')
+            appendEvent(options.store, 'policy_denied', {
+              id: call.id,
+              tool: call.name,
+              rule: 'skill-lock',
+              reason: output,
+            });
+          break;
+        }
+        default:
+          // Contract tools write only through the harness, so like abort_with_reason they
+          // bypass the policy check and work in every mode (ADR 0052).
+          if (isContractTool(call.name)) {
+            const result = contractTool(
+              { id: call.id, name: call.name, arguments: args },
+              {
+                root: options.root,
+                store: options.store,
+                ...(options.receiptFile ? { receiptFile: options.receiptFile } : {}),
+                ...(options.receiptLock ? { lock: options.receiptLock } : {}),
+              },
+            );
+            status = result.status;
+            output = result.output;
+            awaiting = result.awaiting;
+            fatal = result.fatal;
+          }
       }
     } catch (error) {
       status = 'policy_denied';
@@ -397,7 +574,10 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
     status,
     output: result.output,
     log,
+    ...(fatal !== undefined ? { fatal } : {}),
   });
   if (aborted !== undefined) result.aborted = aborted;
+  if (awaiting !== undefined) result.awaiting = awaiting;
+  if (fatal !== undefined) result.fatal = fatal;
   return result;
 }

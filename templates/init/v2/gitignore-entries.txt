@@ -1,0 +1,3 @@
+.tuig/runs/
+.tuig/temp/
+!.tuig/contract/progress.log

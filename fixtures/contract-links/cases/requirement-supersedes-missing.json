@@ -1,0 +1,21 @@
+{
+  "id": "requirement-supersedes-missing",
+  "description": "A requirement supersedes an ID that does not exist.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": "supersedes: [REQ-003]",
+      "replace": "supersedes: [REQ-033]"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_supersedes",
+      "file": "requirements.yaml",
+      "id": "REQ-002",
+      "ref": "REQ-033"
+    }
+  ]
+}

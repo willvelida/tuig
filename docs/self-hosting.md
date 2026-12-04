@@ -103,7 +103,10 @@ for fixture tools (preserving Node's normal syntax detection), and print their n
 --sandboxed flag requires working nested sandbox/gitleaks and removes inherited Git/Python overrides
 only from fixture-test processes, so plain-tool controls work. Every actual
 harness subprocess still reapplies minimalEnv's protections. All test files are
-discovered dynamically with complete/nonempty shard guards. Only two exact names
+discovered dynamically with complete/nonempty shard guards. There are six shards
+(ADR 0050): secret-gate.test.mjs alone, then the other files packed heaviest first
+by a reviewed weight table in scripts/self-host-tests.mjs (unlisted files get a
+default weight). Add new files to the table under review. Only two exact names
 are skipped inside confined checks, pinned by count, SHA-256 and a guard test in
 scripts/self-host-test-policy.mjs:
 

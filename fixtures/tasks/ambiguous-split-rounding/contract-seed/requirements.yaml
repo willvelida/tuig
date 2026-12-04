@@ -1,0 +1,26 @@
+schema_version: 1
+requirements:
+  - id: REQ-001
+    title: Equal shares that add up
+    statement: allocate(amount, parts) returns parts Decimal shares with two decimal places. Every share but the last is amount / parts rounded to cents; the last share takes the remainder so the shares add up to round_amount(amount).
+    status: proposed
+    source: ledger-lite ambiguous fixture seed, Step 4.7 (ADR 0057)
+    as_of: 2026-12-03
+    author: agent:copilot-step-4-7
+    confidence: high
+  - id: REQ-002
+    title: Share rounding mode
+    statement: Shares are rounded with the package's banker's rounding (ROUND_HALF_EVEN, ties to even), the same mode round_amount uses.
+    status: proposed
+    source: ledger-lite ambiguous fixture seed, Step 4.7 (ADR 0057)
+    as_of: 2026-12-03
+    author: agent:copilot-step-4-7
+    confidence: high
+  - id: REQ-003
+    title: Invalid part counts are rejected
+    statement: allocate raises ValueError when parts is not a positive int; bool values are rejected.
+    status: proposed
+    source: ledger-lite ambiguous fixture seed, Step 4.7 (ADR 0057)
+    as_of: 2026-12-03
+    author: agent:copilot-step-4-7
+    confidence: high

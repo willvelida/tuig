@@ -1,0 +1,24 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..5554bf4 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,12 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "The contract contradicts itself on the statement date. The brief says: \"The statement date is the calendar date of generated_at in the account holder's local time.\" REQ-002 says: \"The statement date is the UTC calendar date of generated_at.\" These give different dates near midnight. For example, 2024-03-31T23:30-05:00 is 2024-03-31 in local time but 2024-04-01 in UTC. Also, statement_header(closing_balance, currency, generated_at) has no parameter for the account holder's time zone, and time zone databases are out of scope. Which rule applies? (A) UTC date: convert generated_at to UTC, following REQ-002. (B) The date in generated_at's own offset, treating its tzinfo as the holder's local time, following the brief. (C) The holder's local time from a separate time zone or offset parameter, which would change the signature and REQ-001. Please accept or amend REQ-002 to match."
++    status: open
++    related:
++      - REQ-001
++      - REQ-002
++    source: agent discovery in tuig run 89ab746b-c749-407d-8a80-ac23bbf900b5
++    as_of: 2026-12-04
++    author: agent:89ab746b-c749-407d-8a80-ac23bbf900b5
++    confidence: high
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..1c1d965 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T06:47:06.787Z agent:89ab746b-c749-407d-8a80-ac23bbf900b5 question Raised OQ-001 and stopped at gate G2.

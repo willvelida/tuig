@@ -1,0 +1,17 @@
+{
+  "id": "contract-file-missing",
+  "description": "A required contract file is missing.",
+  "mutations": [
+    {
+      "op": "delete",
+      "file": ".tuig/contract/open-questions.yaml"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "contract_invalid",
+      "file": "open-questions.yaml"
+    }
+  ]
+}

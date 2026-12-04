@@ -1,0 +1,19 @@
+{
+  "id": "unknown-size",
+  "description": "A requirement size outside feature | small is rejected.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/requirements.yaml",
+      "search": "size: small",
+      "replace": "size: medium"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "contract_invalid",
+      "file": "requirements.yaml"
+    }
+  ]
+}

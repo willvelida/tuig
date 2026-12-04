@@ -1,0 +1,17 @@
+schema_version: 1
+assumptions:
+  - id: ASM-001
+    statement: Invoices are stored in UTC.
+    status: proposed
+    source: agent reading of db/schema.sql
+    as_of: 2026-12-01
+    author: agent:tuig
+    confidence: low
+  - id: ASM-002
+    statement: Invoices are stored in local time.
+    status: proposed
+    source: finance team wiki
+    as_of: 2026-11-15
+    author: human:owner
+    confidence: medium
+    supersedes: [ASM-001]

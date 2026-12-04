@@ -1,0 +1,3 @@
+./tests-visible/test_feature.py:1:from datetime import datetime, timedelta, timezone
+./tests-visible/test_feature.py:12:        datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc),
+./tests-visible/test_feature.py:13:        datetime(2026, 12, 3, 14, 0, tzinfo=timezone(timedelta(hours=2))),

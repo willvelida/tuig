@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { codedError } from '../cli/errors.js';
+import { entryNamed } from '../engine/exact-name.js';
 
 export const PARSERS = ['exit-code', 'junit', 'eslint-json', 'ruff-json', 'tsc-text'] as const;
 export type Check = {
@@ -67,6 +68,22 @@ export function parseChecks(value: unknown): Check[] {
     };
   });
 }
+export const CHECKS_FILE = '.tuig/checks.json';
+export const CHECKS_NAME_MISMATCH = `The checks file must be named exactly ${CHECKS_FILE} (names are case-sensitive).`;
+
+/**
+ * Loads `.tuig/checks.json`. `.tuig` and `checks.json` are matched against real directory
+ * entries, so a wrong-case name is TUIG_E_CONFIG on every platform instead of loading only on
+ * case-insensitive file systems. A missing file keeps its ENOENT error.
+ */
 export function loadChecks(root: string): Check[] {
-  return parseChecks(JSON.parse(readFileSync(join(root, '.tuig/checks.json'), 'utf8')));
+  let path = root;
+  for (const segment of CHECKS_FILE.split('/')) {
+    const entry = entryNamed(path, segment);
+    if (entry === undefined)
+      throw Object.assign(new Error(`ENOENT: ${CHECKS_FILE} does not exist`), { code: 'ENOENT' });
+    if (entry !== segment) throw codedError('TUIG_E_CONFIG', CHECKS_NAME_MISMATCH);
+    path = join(path, segment);
+  }
+  return parseChecks(JSON.parse(readFileSync(path, 'utf8')));
 }

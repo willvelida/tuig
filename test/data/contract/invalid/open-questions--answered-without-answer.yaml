@@ -1,0 +1,8 @@
+schema_version: 1
+questions:
+  - id: OQ-001
+    question: Which time zone do stored invoices use?
+    status: answered
+    source: conflict between assumptions
+    as_of: 2026-12-01
+    author: agent:tuig

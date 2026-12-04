@@ -1,0 +1,17 @@
+schema_version: 1
+questions:
+  - id: OQ-001
+    question: ASM-001 and ASM-002 conflict. Which time zone do stored invoices use?
+    status: open
+    related: [ASM-001, ASM-002]
+    source: conflict between assumptions
+    as_of: 2026-12-01
+    author: agent:tuig
+    confidence: high
+  - id: OQ-002
+    question: Should the CSV include a byte order mark?
+    status: answered
+    answer: No.
+    source: review call
+    as_of: 2026-12-01
+    author: human:owner

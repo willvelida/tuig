@@ -65,6 +65,7 @@ test('every state/event pair is exhaustively accepted or rejected', () => {
     stuck: 'STUCK',
     cancel: 'CANCELLED',
     error: 'ERROR',
+    await_human: 'AWAITING_HUMAN',
   };
   for (const state of STATES)
     for (const event of EVENTS) {

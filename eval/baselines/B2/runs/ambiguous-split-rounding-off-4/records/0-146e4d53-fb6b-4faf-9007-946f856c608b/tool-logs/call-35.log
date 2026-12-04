@@ -1,0 +1,8 @@
+./ledger_lite/amounts.py:6:    """Return integer cents after decimal ties-to-even rounding."""
+./README.md:3:A tiny invented Python money library. It is not a financial product. Inputs are finite Decimal, decimal strings or integers. Amounts use two decimal places with ROUND_HALF_EVEN (ties-to-even). Minor units are integer cents after that rounding. Formatting supports USD, EUR and GBP, places a negative sign before the symbol, and normalizes a rounded negative zero to an unsigned zero.
+./tests-visible/test_feature.py:17:def test_equal_shares_add_up(amount, parts, expected):
+./tests-visible/test_feature.py:18:    shares = allocate(amount, parts)
+./tests-visible/test_feature.py:19:    assert shares == [Decimal(value) for value in expected]
+./tests-visible/test_feature.py:20:    assert all(isinstance(share, Decimal) for share in shares)
+./tests-visible/test_feature.py:21:    assert sum(shares) == round_amount(amount)
+./ledger_lite/formatting.py:8:    """Render two decimals, with a negative sign before the currency symbol."""

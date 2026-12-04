@@ -1,0 +1,20 @@
+{
+  "id": "progress-decision-missing",
+  "description": "The progress log cites a decision record that does not exist.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/progress.log",
+      "search": "0001-csv-dialect.md",
+      "replace": "0007-csv-dialect.md"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_decision",
+      "file": "progress.log",
+      "ref": ".tuig/decisions/0007-csv-dialect.md"
+    }
+  ]
+}

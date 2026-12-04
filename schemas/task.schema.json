@@ -17,7 +17,12 @@
       "pattern": "^[a-z][a-z0-9-]+$"
     },
     "type": {
-      "const": "bug-fix"
+      "enum": [
+        "bug-fix",
+        "feature",
+        "ambiguous"
+      ],
+      "description": "bug-fix and feature tasks are pytest tasks; ambiguous tasks also carry a contract seed and a behavioural oracle (ADR 0057)."
     },
     "fixtureVersion": {
       "type": "string",
@@ -52,6 +57,17 @@
           "type": "string",
           "minLength": 1
         },
+        "checks": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "\\S"
+          },
+          "description": "Optional names of the checks this task's hidden oracle provides. Contract acceptance criteria may name them (ADR 0049)."
+        },
         "sha256": {
           "type": "object",
           "additionalProperties": false,
@@ -72,8 +88,26 @@
             "reference": {
               "type": "string",
               "pattern": "^[a-f0-9]{64}$"
+            },
+            "behaviour": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "alternate": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
             }
           }
+        },
+        "behaviour": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Ambiguous tasks: the pinned behavioural-oracle document (schemas/ambiguity-oracle.schema.json), kept outside the agent workspace (ADR 0057)."
+        },
+        "alternate": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional: the other reading of an ambiguous task, which the hidden tests must reject (ADR 0057)."
         }
       }
     },
@@ -104,6 +138,150 @@
           "minimum": 1
         }
       }
+    },
+    "contractSeed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "directory",
+        "sha256"
+      ],
+      "description": "Ambiguous tasks: the .tuig/contract/ seed setup copies into the workspace. progress.log is stored as progress-log.txt because the repository ignores *.log (ADR 0057).",
+      "properties": {
+        "directory": {
+          "const": "contract-seed"
+        },
+        "sha256": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "brief.md",
+            "requirements.yaml",
+            "acceptance.json",
+            "assumptions.yaml",
+            "open-questions.yaml",
+            "progress-log.txt"
+          ],
+          "properties": {
+            "brief.md": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "requirements.yaml": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "acceptance.json": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "assumptions.yaml": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "open-questions.yaml": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "progress-log.txt": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        }
+      }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "const": "ambiguous"
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "contractSeed"
+        ],
+        "properties": {
+          "contractSeed": {
+            "type": "object"
+          },
+          "oracle": {
+            "type": "object",
+            "required": [
+              "behaviour"
+            ],
+            "properties": {
+              "behaviour": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "object",
+                "required": [
+                  "behaviour"
+                ],
+                "properties": {
+                  "behaviour": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "required": [
+          "oracle"
+        ],
+        "properties": {
+          "oracle": {
+            "type": "object",
+            "required": [
+              "alternate"
+            ],
+            "properties": {
+              "alternate": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "oracle": {
+            "type": "object",
+            "properties": {
+              "sha256": {
+                "type": "object",
+                "required": [
+                  "alternate"
+                ],
+                "properties": {
+                  "alternate": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

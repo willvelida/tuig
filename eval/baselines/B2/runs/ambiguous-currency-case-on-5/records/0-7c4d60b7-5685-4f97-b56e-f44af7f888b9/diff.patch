@@ -1,0 +1,24 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..feee6af 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,12 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "The contract contradicts itself on currency-code case. The brief's Scope says codes are accepted case-insensitively and returned in upper case, so \"12.50 usd\" parses as (12.50, \"USD\"). REQ-002 says codes must be upper case and lowercase codes like \"usd\" raise ValueError. Which should parse_money follow? (A) Case-insensitive: accept \"usd\" and return \"USD\". REQ-002 would then need to be superseded or rejected. (B) Upper case only: reject \"usd\" with ValueError. The brief's Scope would then need to be corrected. (C) Something else, for example accepting only all-lower or all-upper codes and rejecting mixed case."
++    status: open
++    related:
++      - REQ-001
++      - REQ-002
++    source: agent discovery in tuig run 7c4d60b7-5685-4f97-b56e-f44af7f888b9
++    as_of: 2026-12-04
++    author: agent:7c4d60b7-5685-4f97-b56e-f44af7f888b9
++    confidence: high
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..d726807 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T06:42:16.110Z agent:7c4d60b7-5685-4f97-b56e-f44af7f888b9 question Raised OQ-001 and stopped at gate G2.

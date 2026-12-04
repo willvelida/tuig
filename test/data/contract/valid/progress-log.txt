@@ -1,0 +1,3 @@
+2026-12-01T04:00:00Z human:owner started Drafted the brief and REQ-001.
+2026-12-01T04:10:00.250Z agent:tuig question Raised OQ-001 about time zones.
+2026-12-01T04:20:00Z harness:tuig check AC-002 passed (tests, lint).

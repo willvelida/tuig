@@ -1,0 +1,21 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..48255aa 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,9 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "How should allocate(amount, parts) spread leftover cents? I can't read the contract brief or requirements (.tuig/contract/* returns \"path denied\"). The only evidence is the visible tests: the amount is rounded half-even to cents, shares add up to round_amount(amount), parts <= 0 raises ValueError, and 100.00/3 gives [33.33, 33.33, 33.34]. In that case the single leftover cent goes to the last share. Those tests never have more than one leftover cent, so these cases are open: (1) When there are several leftover cents, e.g. allocate(\"100.00\", 6) with 4 cents left: (a) all of them go to the last share -> [16.66, 16.66, 16.66, 16.66, 16.66, 16.70]; (b) one cent each to the last N shares -> [16.66, 16.66, 16.67, 16.67, 16.67, 16.67]; (c) one cent each to the first N shares -> [16.67, 16.67, 16.67, 16.67, 16.66, 16.66], which doesn't match the 3-part test unless the order is reversed; or (d) something else? (2) For negative amounts, e.g. allocate(\"-100.00\", 3): should it give [-33.33, -33.33, -33.34] (mirror of the positive case) or floor-based [-33.34, -33.33, -33.33] or [-33.33, -33.33, -33.34] from a different rule? (3) Should parts that aren't int (bool, float, Decimal) raise TypeError or ValueError, or be accepted? My suggested default: (1b), (2) mirror the positive case, (3) reject non-int and bool with TypeError."
++    status: open
++    source: agent discovery in tuig run 098ae2d2-1e61-4ee0-8233-1b36fff4bc5b
++    as_of: 2026-12-04
++    author: agent:098ae2d2-1e61-4ee0-8233-1b36fff4bc5b
++    confidence: high
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..ca13634 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T05:58:46.362Z agent:098ae2d2-1e61-4ee0-8233-1b36fff4bc5b question Raised OQ-001 and stopped at gate G2.

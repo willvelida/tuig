@@ -1,0 +1,20 @@
+{
+  "id": "duplicate-criterion-id",
+  "description": "Two criteria share an ID.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/acceptance.json",
+      "search": "\"id\": \"AC-002\"",
+      "replace": "\"id\": \"AC-001\""
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "duplicate_id",
+      "file": "acceptance.json",
+      "id": "AC-001"
+    }
+  ]
+}

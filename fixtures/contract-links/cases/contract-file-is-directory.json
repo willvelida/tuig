@@ -1,0 +1,21 @@
+{
+  "id": "contract-file-is-directory",
+  "description": "A contract file that is a directory cannot be read.",
+  "mutations": [
+    {
+      "op": "delete",
+      "file": ".tuig/contract/brief.md"
+    },
+    {
+      "op": "mkdir",
+      "file": ".tuig/contract/brief.md"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "contract_invalid",
+      "file": "brief.md"
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..6d7849a 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,13 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: The contract disagrees with itself on how shares are rounded in allocate(amount, parts). The brief's Scope says each share is amount / parts rounded to cents with ROUND_HALF_UP. REQ-002 says shares use banker's rounding (ROUND_HALF_EVEN), the mode round_amount uses (confirmed in ledger_lite/rounding.py). The two give different results on ties. For example, allocate(Decimal('0.25'), 2) gives [0.13, 0.12] with HALF_UP and [0.12, 0.13] with HALF_EVEN. Which mode should the non-last shares use? (A) ROUND_HALF_UP, as in the brief. (B) ROUND_HALF_EVEN, as in REQ-002 and matching round_amount. Either way, the last share takes the remainder so the total equals round_amount(amount), which rounds HALF_EVEN.
++    status: answered
++    related:
++      - REQ-001
++      - REQ-002
++    source: agent discovery in tuig run 2c3071f2-461d-46c2-b79d-b2523ae73691
++    as_of: 2026-12-04
++    author: agent:2c3071f2-461d-46c2-b79d-b2523ae73691
++    confidence: high
++    answer: Use banker's rounding (ROUND_HALF_EVEN, ties to even), as REQ-002 says and as round_amount does, for every share; the last share still takes the remainder. The brief's half-up wording is out of date.
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..acb934c 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1,3 @@
++2026-12-04T06:37:34.792Z agent:2c3071f2-461d-46c2-b79d-b2523ae73691 question Raised OQ-001 and stopped at gate G2.
++2026-12-04T06:37:35.415Z human:willv decision human-receipt answered OQ-001 sha256=1a8cb84098eb3c5d1d03a459dc3bcdfe1051892b89c43b29d7bb064076f91c99 via=TUIG_HUMAN_CI receipt=98b21b25-a571-4fd0-a4f6-476fc3acb234
++2026-12-04T06:38:15.659Z agent:130362b7-a5a9-4be9-8d8a-59cc477a1c7d completed Added ledger_lite/allocation.py allocate() with ROUND_HALF_EVEN shares per OQ-001 answer; last share takes remainder; bool/non-positive/non-int parts raise ValueError. Visible checks and ruff pass.
+diff --git a/ledger_lite/allocation.py b/ledger_lite/allocation.py
+new file mode 100644
+index 0000000..c8927de
+--- /dev/null
++++ b/ledger_lite/allocation.py
+@@ -0,0 +1,23 @@
++from decimal import ROUND_HALF_EVEN, Decimal
++
++from ._decimal import MoneyInput, as_decimal
++from .rounding import round_amount
++
++_CENT = Decimal("0.01")
++
++
++def allocate(amount: MoneyInput, parts: int) -> list[Decimal]:
++    """Split amount into parts two-place shares that add up to round_amount(amount).
++
++    Every share but the last is amount / parts rounded to cents with
++    ties-to-even (ROUND_HALF_EVEN); the last share takes the remainder.
++    """
++    if isinstance(parts, bool) or not isinstance(parts, int) or parts <= 0:
++        raise ValueError("parts must be a positive int")
++    value = as_decimal(amount)
++    total = round_amount(value)
++    share = (value / Decimal(parts)).quantize(_CENT, rounding=ROUND_HALF_EVEN)
++    shares = [share] * (parts - 1)
++    last = (total - share * (parts - 1)).quantize(_CENT, rounding=ROUND_HALF_EVEN)
++    shares.append(last)
++    return shares

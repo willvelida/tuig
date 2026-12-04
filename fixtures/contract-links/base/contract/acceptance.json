@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "criteria": [
+    {
+      "id": "AC-001",
+      "requirements": ["REQ-001"],
+      "description": "Exporting March 2026 returns three CSV rows plus a header.",
+      "checks": ["tests", "hidden-acceptance"],
+      "passes": false
+    },
+    {
+      "id": "AC-002",
+      "requirements": ["REQ-002"],
+      "description": "Exporting an empty month returns only the header row.",
+      "checks": ["lint"],
+      "passes": false
+    }
+  ]
+}

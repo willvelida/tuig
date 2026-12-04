@@ -1,0 +1,22 @@
+diff --git a/ledger_lite/amounts.py b/ledger_lite/amounts.py
+index 34413f3..8ce3ae8 100644
+--- a/ledger_lite/amounts.py
++++ b/ledger_lite/amounts.py
+@@ -1,5 +1,16 @@
+ from ._decimal import MoneyInput, as_decimal
++from .rounding import round_amount
+ 
+ 
+ def to_minor_units(amount: MoneyInput) -> int:
+-    return int(as_decimal(amount)) * 100
++    """Return integer minor units (cents) after two-place ties-to-even rounding."""
++    rounded = round_amount(as_decimal(amount))
++    sign, digits, exponent = rounded.as_tuple()
++    value = int("".join(map(str, digits)) or "0")
++    # After quantize to 0.01 the exponent is -2; scale exactly without context rounding.
++    shift = exponent + 2
++    if shift >= 0:
++        value *= 10**shift
++    else:
++        value //= 10 ** (-shift)
++    return -value if sign else value

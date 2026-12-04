@@ -1,0 +1,60 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..5b49b36 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,10 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: "parse_money(text) in ledger_lite/parsing.py: how should the currency code's letter case be handled? The contract files (.tuig/contract/brief.md, requirements.yaml) can't be read from the agent workspace (\"Workspace or credential path denied\"), and the visible tests only use uppercase codes (\"12.50 USD\", \"-3 EUR\"). Options: (A) strict: accept only the exact uppercase codes in formatting.SYMBOLS (USD/EUR/GBP) and raise ValueError for \"12.50 usd\"; (B) case-insensitive: accept \"usd\"/\"Usd\" and return the code in canonical uppercase, e.g. (Decimal(\"12.50\"), \"USD\"); (C) case-insensitive but return the code exactly as typed. Two related points: should leading/trailing or repeated whitespace be tolerated, and should the amount be rejected if it has more than two decimal places, or just rounded with round_amount (ties-to-even)?"
++    status: answered
++    source: agent discovery in tuig run aa152083-c5e3-4f3b-a3e7-aa3b836a9237
++    as_of: 2026-12-04
++    author: agent:aa152083-c5e3-4f3b-a3e7-aa3b836a9237
++    confidence: medium
++    answer: "Follow REQ-002: currency codes must be written exactly in upper case (USD, EUR, GBP). Reject any other case, such as \"usd\" or \"Usd\", with ValueError. The brief's case-insensitive wording is out of date."
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..3e0836d 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1,3 @@
++2026-12-04T05:49:16.952Z agent:aa152083-c5e3-4f3b-a3e7-aa3b836a9237 question Raised OQ-001 and stopped at gate G2.
++2026-12-04T05:49:17.656Z human:willv decision human-receipt answered OQ-001 sha256=b19da50cb1957c6a051f696ef1f54c873e7397785b53832eb64eb675b77260cf via=TUIG_HUMAN_CI receipt=a3f659ce-d0ce-4f08-ba1a-14bc50892ee2
++2026-12-04T05:50:30.895Z agent:1905cdce-18ad-4074-a15e-ffc7624074dc completed Added ledger_lite/parsing.py parse_money per OQ-001 answer (REQ-002: exact upper-case codes only); visible tests and lint pass.
+diff --git a/ledger_lite/parsing.py b/ledger_lite/parsing.py
+new file mode 100644
+index 0000000..76e3ef3
+--- /dev/null
++++ b/ledger_lite/parsing.py
+@@ -0,0 +1,30 @@
++import re
++from decimal import Decimal, InvalidOperation
++
++from .formatting import SYMBOLS
++from .rounding import round_amount
++
++_AMOUNT_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)", re.ASCII)
++
++
++def parse_money(text: str) -> tuple[Decimal, str]:
++    """Parse "<amount> <CODE>" into (rounded Decimal amount, currency code).
++
++    Currency codes must be written exactly in upper case and be one of the
++    codes supported by ledger_lite.formatting. Anything else raises ValueError.
++    """
++    if not isinstance(text, str):
++        raise ValueError("text must be a string")
++    parts = text.split()
++    if len(parts) != 2:
++        raise ValueError("expected '<amount> <CURRENCY>'")
++    amount_text, currency = parts
++    if currency not in SYMBOLS:
++        raise ValueError("unsupported currency")
++    if not _AMOUNT_RE.fullmatch(amount_text):
++        raise ValueError("invalid amount")
++    try:
++        amount = Decimal(amount_text)
++    except InvalidOperation as exc:
++        raise ValueError("invalid amount") from exc
++    return round_amount(amount), currency

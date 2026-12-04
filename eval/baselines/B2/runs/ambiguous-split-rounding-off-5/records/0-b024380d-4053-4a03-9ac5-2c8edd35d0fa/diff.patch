@@ -1,0 +1,26 @@
+diff --git a/.tuig/contract/open-questions.yaml b/.tuig/contract/open-questions.yaml
+index ab50020..c654ba5 100644
+--- a/.tuig/contract/open-questions.yaml
++++ b/.tuig/contract/open-questions.yaml
+@@ -1,2 +1,14 @@
+ schema_version: 1
+-questions: []
++questions:
++  - id: OQ-001
++    question: |-
++      allocate(amount, parts) in ledger_lite/allocation.py: I can't read the contract brief or requirements (.tuig/contract/* access is denied), and the visible tests don't settle how leftover cents are split. They only show 100.00/3 -> [33.33, 33.33, 33.34], 10.00/4 -> equal shares, 7/1 -> [7.00], and parts <= 0 -> ValueError. Please confirm:
++      (1) Where do leftover cents go when there is more than one? Options: (a) all of them on the last share, so 0.03/4 -> [0.00, 0.00, 0.00, 0.03]; (b) one cent each on the last k shares, so 0.03/4 -> [0.00, 0.01, 0.01, 0.01]; (c) one cent each on the first k shares, so 0.03/4 -> [0.01, 0.01, 0.01, 0.00]. Option (c) doesn't match the 100/3 example.
++      (2) Do negative amounts mirror positive ones, so -100.00/3 -> [-33.33, -33.33, -33.34]? Or should each share be rounded toward negative infinity?
++      (3) Should the input be rounded to cents first using round_amount (ROUND_HALF_EVEN), so the shares always add up to round_amount(amount)?
++      (4) Should parts reject non-int values, such as bool or a float like 2.0, with TypeError or ValueError?
++    status: open
++    source: agent discovery in tuig run b024380d-4053-4a03-9ac5-2c8edd35d0fa
++    as_of: 2026-12-04
++    author: agent:b024380d-4053-4a03-9ac5-2c8edd35d0fa
++    confidence: high
+diff --git a/.tuig/contract/progress.log b/.tuig/contract/progress.log
+index e69de29..84bd5ab 100644
+--- a/.tuig/contract/progress.log
++++ b/.tuig/contract/progress.log
+@@ -0,0 +1 @@
++2026-12-04T06:36:08.112Z agent:b024380d-4053-4a03-9ac5-2c8edd35d0fa question Raised OQ-001 and stopped at gate G2.

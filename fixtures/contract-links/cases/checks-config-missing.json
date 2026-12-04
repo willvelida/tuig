@@ -1,0 +1,17 @@
+{
+  "id": "checks-config-missing",
+  "description": ".tuig/checks.json is missing.",
+  "mutations": [
+    {
+      "op": "delete",
+      "file": ".tuig/checks.json"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "checks_invalid",
+      "file": ".tuig/checks.json"
+    }
+  ]
+}

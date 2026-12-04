@@ -1,0 +1,20 @@
+{
+  "id": "brief-decision-missing",
+  "description": "The brief cites a decision record that does not exist.",
+  "mutations": [
+    {
+      "op": "replace",
+      "file": ".tuig/contract/brief.md",
+      "search": "0002-hidden-oracle-checks.md",
+      "replace": "0003-hidden-oracle-checks.md"
+    }
+  ],
+  "result": "fail",
+  "expect": [
+    {
+      "rule": "dangling_decision",
+      "file": "brief.md",
+      "ref": ".tuig/decisions/0003-hidden-oracle-checks.md"
+    }
+  ]
+}

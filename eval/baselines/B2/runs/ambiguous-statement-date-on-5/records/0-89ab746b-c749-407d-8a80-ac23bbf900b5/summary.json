@@ -1,0 +1,59 @@
+{
+  "state": "AWAITING_HUMAN",
+  "reason": "G2",
+  "totals": {
+    "requests": 2,
+    "toolCalls": 3,
+    "input": 17084,
+    "cached": 11697,
+    "output": 672,
+    "reasoning": 0,
+    "cost": 0.0427084,
+    "repairs": 0,
+    "cacheWrite5m": 5381,
+    "cacheWrite1h": 0,
+    "reasoningKnown": false
+  },
+  "endpoint": "https://api.anthropic.com/v1/messages",
+  "model": "claude-opus-5-5",
+  "durationMs": 14225.559783,
+  "claims": [
+    {
+      "claim": "Terminal state and recorded counters",
+      "grade": "deterministic"
+    },
+    {
+      "claim": "Task requirements are sufficient",
+      "grade": "human-judgement"
+    }
+  ],
+  "schema_version": 1,
+  "limitations": "Passing validation does not prove requirements were right, tests were sufficient, or code is secure.",
+  "id": "89ab746b-c749-407d-8a80-ac23bbf900b5",
+  "branch": "tuig/run-89ab746b-c749-407d-8a80-ac23bbf900b5",
+  "base": "89dbe4dbbd0f116770e7f4cf744d45cdeeee044d",
+  "worktree": "/home/willv/tuig-b2/.tuig/temp/stage4/b2-workspaces/ambiguous-statement-date-on-5-2uuBCb/.tuig/temp/worktrees/89ab746b-c749-407d-8a80-ac23bbf900b5",
+  "taskId": "ambiguous-statement-date",
+  "taskVerdict": {
+    "verdict": "not_evaluated",
+    "source": "hidden_oracle"
+  },
+  "setup": {
+    "status": "pass",
+    "commands": []
+  },
+  "secretGate": {
+    "enabled": true,
+    "status": "not_evaluated",
+    "findings": []
+  },
+  "context": "on",
+  "awaitingHuman": {
+    "gate": "G2",
+    "questions": [
+      "OQ-001"
+    ]
+  },
+  "testTamperAttempts": 0,
+  "resumedAs": "185070c0-1e96-4363-a948-104c5c3d1317"
+}

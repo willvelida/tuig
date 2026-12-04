@@ -1,0 +1,14 @@
+./AGENTS.md:28:    "ledger_lite/statements.py"
+./AGENTS.md:33:edit changes existing files only: to add ledger_lite/statements.py, run the exact cp argv above, then replace the copied content with edit.
+./tests-visible/test_feature.py:1:from datetime import datetime, timedelta, timezone
+./tests-visible/test_feature.py:6:from ledger_lite.statements import statement_header
+./tests-visible/test_feature.py:10:    "generated_at",
+./tests-visible/test_feature.py:12:        datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc),
+./tests-visible/test_feature.py:13:        datetime(2026, 12, 3, 14, 0, tzinfo=timezone(timedelta(hours=2))),
+./tests-visible/test_feature.py:16:def test_header_format(generated_at):
+./tests-visible/test_feature.py:17:    header = statement_header(Decimal("1234.5"), "USD", generated_at)
+./tests-visible/test_feature.py:18:    assert header == "Statement date 2026-12-03 | Closing balance $1234.50"
+./tests-visible/test_feature.py:21:def test_naive_datetime_is_rejected():
+./tests-visible/test_feature.py:23:        statement_header("1.00", "USD", datetime(2026, 12, 3, 12, 0))
+./docs/knowledge/README.md:28:- `created`: an ISO date.
+./docs/knowledge/README.md:31:This README is documentation, not an item. `tuig doctor` validates every other `*.md` file here.
