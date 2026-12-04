@@ -1,7 +1,8 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { runGit, type GitResult } from '../../engine/git.js';
+import { ProtectionError } from '../../engine/protected-tests.js';
 
 /**
  * Git subcommands the agent may run without asking. Push, force, reset --hard,
@@ -277,14 +278,8 @@ function checkRevision(
  * index blob. A two-blob `diff` (both `rev:path`, already checked) takes no pathspec and gets
  * none.
  */
-function excludeSkills(
-  root: string,
-  subcommand: GitSubcommand,
-  argv: string[],
-  env: NodeJS.ProcessEnv,
-): string[] {
+function excludeSkills(git: Git, subcommand: GitSubcommand, argv: string[]): string[] {
   if (!emitsContent(subcommand, argv)) return argv;
-  const git: Git = (args) => runGit(args, root, { env, timeoutMs: 10000 });
   const end = argv.indexOf('--');
   const before = end === -1 ? argv : argv.slice(0, end);
   const after = end === -1 ? [] : argv.slice(end + 1);
@@ -324,13 +319,24 @@ function excludeSkills(
   return [...options, ...revisions, '--', ...paths, ...after, SKILLS_EXCLUDE];
 }
 
-/** The minimal environment agent Git runs with; `home` is a throwaway directory. */
+/**
+ * The minimal environment agent Git runs with; `home` is a throwaway directory. Nothing is
+ * inherited but PATH and the locale, so no `GIT_*` variable from the harness's environment
+ * (such as GIT_DIR, GIT_CONFIG_PARAMETERS or GIT_EXTERNAL_DIFF) reaches it (ADR 0063).
+ */
 function agentGitEnv(home: string): NodeJS.ProcessEnv {
   return {
     PATH: process.env.PATH,
     HOME: home,
     LANG: process.env.LANG ?? 'C.UTF-8',
     GIT_CONFIG_NOSYSTEM: '1',
+    // No system-wide attributes file: no filter or diff driver attribute from outside the run.
+    GIT_ATTR_NOSYSTEM: '1',
+    // The environment overrides any configured editor; `false` fails, so nothing is edited.
+    GIT_EDITOR: 'false',
+    GIT_SEQUENCE_EDITOR: 'false',
+    // A partial clone never fetches missing objects on the agent's behalf.
+    GIT_NO_LAZY_FETCH: '1',
     GIT_TERMINAL_PROMPT: '0',
     GIT_PAGER: 'cat',
     PAGER: 'cat',
@@ -352,16 +358,153 @@ function withAgentGit<T>(body: (env: NodeJS.ProcessEnv) => T): T {
   }
 }
 
+const GITFILE_FIX =
+  'Restore the run worktree .git file to name the Git directory recorded at run start, or start a new run.';
+
+/**
+ * The Git directory every host-side agent Git call pins with `--git-dir` (ADR 0063). With the
+ * directory the harness recorded at run start (`recorded`), the worktree's `.git` must still
+ * name it: a gitfile whose `gitdir:` resolves to it, or that directory itself. Anything else (a
+ * gitfile pointing elsewhere, a symlink, a missing or oversized file) is refused with
+ * TUIG_E_WORKSPACE, so a Git directory the agent built is never used. Without a recorded
+ * directory only a real `.git` directory is used; a gitfile is never trusted.
+ */
+export function agentGitDir(root: string, recorded?: string): string {
+  const refuse = (message: string): never => {
+    throw new ProtectionError('TUIG_E_WORKSPACE', message, GITFILE_FIX);
+  };
+  const dotGit = join(root, '.git');
+  let stat: ReturnType<typeof lstatSync> | undefined;
+  try {
+    stat = lstatSync(dotGit);
+  } catch {
+    stat = undefined;
+  }
+  if (recorded === undefined) {
+    if (stat?.isDirectory()) return realpathSync.native(dotGit);
+    return refuse(
+      'No Git directory was recorded for this worktree; its .git gitfile is not trusted.',
+    );
+  }
+  let expected: string;
+  try {
+    expected = realpathSync.native(recorded);
+  } catch {
+    return refuse('The Git directory recorded at run start is missing.');
+  }
+  let actual: string | undefined;
+  try {
+    if (stat?.isDirectory()) actual = realpathSync.native(dotGit);
+    else if (stat?.isFile() && stat.size <= 4096) {
+      const target = /^gitdir: (.+?)\r?\n?$/.exec(readFileSync(dotGit, 'utf8'))?.[1];
+      if (target !== undefined) actual = realpathSync.native(resolve(root, target));
+    }
+  } catch {
+    actual = undefined;
+  }
+  if (actual !== expected)
+    refuse(
+      'The run worktree .git gitfile no longer names the Git directory recorded at run start.',
+    );
+  return expected;
+}
+
+/**
+ * Settings forced on every host-side agent Git call, after the repository's own configuration,
+ * so no configured program runs (ADR 0063): no editor, pager or global attributes file, no
+ * automatic gc or maintenance, no transport, no submodule summary, no signing.
+ */
+const NEUTRAL_CONFIG: readonly string[] = [
+  'core.attributesFile=/dev/null',
+  'core.editor=false',
+  'sequence.editor=false',
+  'core.pager=cat',
+  'gc.auto=0',
+  'maintenance.auto=false',
+  'protocol.allow=never',
+  'status.submoduleSummary=false',
+  'commit.gpgSign=false',
+  'tag.gpgSign=false',
+  'log.showSignature=false',
+].flatMap((setting) => ['-c', setting]);
+
+/**
+ * A Git runner pinned to `gitDir` and the worktree `root`, so Git never discovers a repository
+ * from the worktree's `.git`, with every configured filter driver switched off. Filter commands
+ * live only in configuration, so each driver the effective configuration names (from any
+ * source Git will read for this call) gets empty `clean`, `smudge` and `process` commands, which
+ * Git treats as no filter, whatever `.gitattributes` or `info/attributes` assigns it.
+ */
+function pinnedGit(root: string, gitDir: string, env: NodeJS.ProcessEnv): Git {
+  const base = ['--no-pager', '--git-dir=' + gitDir, '--work-tree=' + root, ...NEUTRAL_CONFIG];
+  const names = runGit(
+    [...base, 'config', '-z', '--name-only', '--get-regexp', '^filter\\.'],
+    root,
+    { env, timeoutMs: 10000 },
+  );
+  // Exit 1 means no filter is configured.
+  if (names.error || (names.status !== 0 && names.status !== 1))
+    throw new Error('Could not read the Git filter configuration.');
+  const drivers = new Set<string>();
+  for (const key of names.stdout.split('\0')) {
+    const dot = key.lastIndexOf('.');
+    // `filter.<name>.<variable>`; a key without a subsection names no driver.
+    if (!key.startsWith('filter.') || dot <= 'filter'.length) continue;
+    drivers.add(key.slice('filter.'.length, dot));
+  }
+  const off: string[] = [];
+  for (const name of drivers) {
+    // `-c` splits at the first `=`, so such a name could not be overridden: refuse.
+    if (name.includes('='))
+      throw new Error('Git filter driver ' + JSON.stringify(name) + ' cannot be switched off.');
+    for (const variable of ['clean', 'smudge', 'process'])
+      off.push('-c', 'filter.' + name + '.' + variable + '=');
+    off.push('-c', 'filter.' + name + '.required=false');
+  }
+  return (args) => runGit([...base, ...off, ...args], root, { env, timeoutMs: 10000 });
+}
+
+/**
+ * Refuses a call while the index holds a submodule (gitlink) whose worktree path contains a
+ * repository: status, diff, add and commit check such a submodule by running Git inside it,
+ * where its own configuration (filters included) applies and nothing here can switch it off.
+ * A run worktree never initialises submodules, so a repository there was made during the run.
+ */
+function refuseNestedRepositories(git: Git, root: string): void {
+  const index = git(['ls-files', '--stage', '-z']);
+  if (index.error || index.status !== 0) throw new Error('Could not read the Git index.');
+  for (const entry of index.stdout.split('\0')) {
+    if (!entry.startsWith('160000 ')) continue;
+    const path = entry.slice(entry.indexOf('\t') + 1);
+    let nested = false;
+    try {
+      lstatSync(join(root, path, '.git'));
+      nested = true;
+    } catch {
+      nested = false;
+    }
+    if (nested)
+      throw new Error(
+        'Git submodule ' +
+          JSON.stringify(path) +
+          ' contains a repository; host-side Git would run its configuration. Remove the' +
+          ' nested repository or the submodule entry first.',
+      );
+  }
+}
+
 /**
  * The worktree-relative paths an agent `git commit` with these arguments would include, as a
  * sorted superset (Step 5.1): every path staged against HEAD (or against the empty tree on an
  * unborn branch), plus every tracked path changed in the worktree when the commit takes `-a` or
  * `--all`. With a pathspec, Git commits the matching paths' worktree state instead, so both lists
  * are limited to that pathspec. Renames list both sides. Throws when the arguments are not
- * permitted or Git cannot list the paths, so the caller fails closed.
+ * permitted or Git cannot list the paths, so the caller fails closed. Git is pinned to `gitDir`,
+ * the directory recorded at run start (see agentGitDir).
  */
-export function commitPaths(root: string, args: string[]): string[] {
+export function commitPaths(root: string, args: string[], gitDir?: string): string[] {
   const argv = gitArgv('commit', args);
+  const pinned = agentGitDir(root, gitDir);
   let all = false;
   const pathspecs: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -375,24 +518,22 @@ export function commitPaths(root: string, args: string[]): string[] {
     else if (!arg.startsWith('-')) pathspecs.push(arg);
   }
   return withAgentGit((env) => {
+    const git = pinnedGit(root, pinned, env);
+    refuseNestedRepositories(git, root);
     const list = (extra: string[]): string[] => {
-      const result = runGit(
-        [
-          '-c',
-          'core.quotePath=false',
-          'diff',
-          '--name-only',
-          '-z',
-          '--no-renames',
-          '--no-ext-diff',
-          '--no-textconv',
-          '--ignore-submodules=none',
-          ...extra,
-          ...(pathspecs.length ? ['--', ...pathspecs] : []),
-        ],
-        root,
-        { env, timeoutMs: 10000 },
-      );
+      const result = git([
+        '-c',
+        'core.quotePath=false',
+        'diff',
+        '--name-only',
+        '-z',
+        '--no-renames',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--ignore-submodules=none',
+        ...extra,
+        ...(pathspecs.length ? ['--', ...pathspecs] : []),
+      ]);
       if (result.error || result.status !== 0)
         throw new Error('Could not list the paths this commit would include.');
       return result.stdout.split('\0').filter(Boolean);
@@ -403,24 +544,28 @@ export function commitPaths(root: string, args: string[]): string[] {
   });
 }
 
-/** Run an allow-listed Git subcommand inside the worktree with a minimal environment. */
-export function gitTool(root: string, subcommand: GitSubcommand, args: string[]): GitToolResult {
+/**
+ * Run an allow-listed Git subcommand inside the worktree with a minimal environment, pinned to
+ * `gitDir`, the Git directory recorded at run start (see agentGitDir), with program-running
+ * settings neutralised (ADR 0063).
+ */
+export function gitTool(
+  root: string,
+  subcommand: GitSubcommand,
+  args: string[],
+  gitDir?: string,
+): GitToolResult {
   const argv = gitArgv(subcommand, args);
+  const pinned = agentGitDir(root, gitDir);
   checkRealPaths(root, subcommand, argv);
   return withAgentGit((env) => {
-    const result = runGit(
-      [
-        '-c',
-        'commit.gpgSign=false',
-        '-c',
-        'log.showSignature=false',
-        subcommand,
-        ...FORCED[subcommand],
-        ...excludeSkills(root, subcommand, argv, env),
-      ],
-      root,
-      { env, timeoutMs: 10000 },
-    );
+    const git = pinnedGit(root, pinned, env);
+    refuseNestedRepositories(git, root);
+    const result = git([
+      subcommand,
+      ...FORCED[subcommand],
+      ...excludeSkills(git, subcommand, argv),
+    ]);
     const timeout = (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
     const output =
       result.stdout +

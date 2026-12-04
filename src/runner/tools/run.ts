@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { SAFE_GIT_ENV } from '../../engine/git.js';
@@ -123,6 +123,14 @@ export async function runProcess(
           ),
         ],
       });
+      // The worktree's `.git` gitfile names its Git directory: a confined command must not
+      // repoint it (ADR 0063). A `.git` directory (a plain repository) keeps its old behaviour.
+      const gitfile = join(workspacePath(root, '.'), '.git');
+      try {
+        if (lstatSync(gitfile).isFile()) spec.readOnlyFiles = [gitfile];
+      } catch {
+        // No gitfile: nothing to protect; host-side Git never discovers one (ADR 0063).
+      }
       const inside = (parent: string, child: string): boolean => {
         const rel = relative(parent, child);
         return (

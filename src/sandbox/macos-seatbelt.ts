@@ -25,6 +25,13 @@ export function seatbeltProfile(spec: SandboxSpec): string {
       writable +
       ' (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/fd/"))',
   ];
+  // Later rules win: these files stay unwritable inside the writable worktree (ADR 0063).
+  if (spec.readOnlyFiles?.length)
+    lines.push(
+      '(deny file-write* ' +
+        spec.readOnlyFiles.map((path) => '(literal ' + quote(path) + ')').join(' ') +
+        ')',
+    );
   if (spec.hidden.length) {
     lines.push('(deny file-read* ' + subpaths(spec.hidden) + ')');
     lines.push('(allow file-read* ' + subpaths([...spec.readOnly, ...spec.writable]) + ')');

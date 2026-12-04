@@ -35,6 +35,11 @@ export type SandboxSpec = {
   hidden: string[];
   /** Read-only exceptions inside hidden locations, such as tool installs. */
   readOnly: string[];
+  /**
+   * Files inside a writable tree that stay read-only: the run worktree's `.git` gitfile, so a
+   * confined command cannot repoint the worktree at a Git directory it built (ADR 0063).
+   */
+  readOnlyFiles?: string[];
   /** Count only: diagnostics must not disclose ignored personal paths. */
   ignoredPathEntries?: number;
 };

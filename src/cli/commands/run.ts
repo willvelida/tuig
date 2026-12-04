@@ -423,6 +423,8 @@ export async function runCommand(options: {
         passEnv,
         ...(oracle ? { hiddenReadPaths: [oracle.sourceDirectory] } : {}),
         ...(sandbox ? { sandbox } : {}),
+        // Agent Git is pinned to the Git directory recorded at run start (ADR 0063).
+        gitDir: identity.gitDir,
       },
       ...(approver ? { approver } : {}),
       beforeTurn: (turn) => {

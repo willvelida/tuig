@@ -5,6 +5,8 @@
 - Date: 2026-12-04
 - Follows: ADR 0030 (protected paths and the agent Git tool), ADR 0031 (policy engine), ADR 0034
   (OS sandbox), ADR 0056 (knowledge base), issue #5
+- Amended by: ADR 0063 (`commitPaths` and the agent Git tool now pin the recorded Git
+  directory, neutralise program-running configuration and refuse a changed gitfile)
 
 ## Context
 

@@ -16,8 +16,8 @@ import {
   isContractTool,
 } from './contract.js';
 import type { ReceiptLockOptions } from '../../engine/receipts.js';
-import { isProtectedTest } from '../../engine/protected-tests.js';
-import { commitPaths, GIT_SUBCOMMANDS, gitTool, type GitSubcommand } from './git.js';
+import { isProtectedTest, ProtectionError } from '../../engine/protected-tests.js';
+import { agentGitDir, commitPaths, GIT_SUBCOMMANDS, gitTool, type GitSubcommand } from './git.js';
 import { ACTIVATE_SKILL_SCHEMA, activateSkillTool } from './skills.js';
 import {
   KNOWLEDGE_SCHEMAS,
@@ -162,6 +162,12 @@ export type ToolOptions = {
    * worktree at run start (ADR 0056). Reads of knowledge files are then recorded.
    */
   knowledge?: boolean;
+  /**
+   * The run worktree's Git directory, recorded by the harness at run start. Agent Git calls
+   * are pinned to it and refused when the worktree's `.git` names another (ADR 0063). Absent,
+   * only a real `.git` directory in `root` is used.
+   */
+  gitDir?: string;
 };
 function lineCount(text: string): number {
   return text === '' ? 0 : text.split('\n').length;
@@ -470,11 +476,27 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
         }
         case 'git': {
           const subcommand = args.subcommand as GitSubcommand;
+          // Host-side Git is pinned to the Git directory recorded at run start; a worktree
+          // .git that names any other is refused and recorded before Git runs (ADR 0063).
+          try {
+            agentGitDir(options.root, options.gitDir);
+          } catch (error) {
+            if (error instanceof ProtectionError)
+              appendEvent(options.store, 'policy_denied', {
+                id: call.id,
+                tool: 'git',
+                rule: 'git-identity',
+                code: error.code,
+                reason: error.message,
+                next_action: error.fix,
+              });
+            throw error;
+          }
           // A commit can carry protected-path changes made through run, which no name check
           // saw. Every protected path it would include makes it a protected write (Step 5.1).
           const protectedPaths =
             subcommand === 'commit'
-              ? commitPaths(options.root, args.args as string[]).filter(
+              ? commitPaths(options.root, args.args as string[], options.gitDir).filter(
                   (path) => protectedRule(path) !== null,
                 )
               : [];
@@ -496,6 +518,7 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
             options.root,
             args.subcommand as GitSubcommand,
             args.args as string[],
+            options.gitDir,
           );
           output = result.output;
           status = result.status;
