@@ -422,14 +422,35 @@ test(
   { skip: !hasSetsid, timeout: 30000 },
   async (t) => {
     const root = workspace(t);
-    // setsid moves sleep into its own session, outside the group; it keeps stdout open.
-    t.after(() => spawnSync('pkill', ['-f', '^sleep 987660$']));
-    const started = Date.now();
-    const result = await runProcess(root, ['sh', '-c', 'setsid sleep 987660 & wait'], '.', 300, {
-      graceMs: 300,
+    // setsid moves sleep into its own session, outside the group; it keeps stdout open. The
+    // escapee's sleep argument is unique to this test process and it is killed by its pid,
+    // never by a shared name: with a fixed name, a concurrent run of this file (another clone or
+    // a confined check) could pkill it early, so the shell's wait returned and the run ended
+    // 'ok' before the timeout (Step 5.1). The shell records the escapee's pid before waiting,
+    // and the timeout leaves it ample time to do so.
+    const seconds = '987660.' + process.pid + String(Math.floor(Math.random() * 1e6));
+    let escaped = 0;
+    t.after(() => {
+      try {
+        if (escaped > 0) process.kill(escaped, 'SIGKILL');
+      } catch {
+        // Already gone.
+      }
     });
+    const started = Date.now();
+    const result = await runProcess(
+      root,
+      ['sh', '-c', 'setsid sleep ' + seconds + ' & echo $! > escaped.pid; wait'],
+      '.',
+      2000,
+      { graceMs: 300 },
+    );
+    escaped = Number(readFileSync(join(root, 'escaped.pid'), 'utf8'));
     assert.equal(result.status, 'timeout');
     assert.ok(Date.now() - started < 15000, 'runProcess waited on an escaped descendant');
+    // The escapee still holds the pipes when runProcess returns: it really escaped the group.
+    assert.ok(escaped > 0);
+    assert.doesNotThrow(() => process.kill(escaped, 0), 'the escaped descendant was not running');
   },
 );
 
