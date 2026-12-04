@@ -427,9 +427,56 @@ export function tokeniseForTerms(value: string): TermToken[] {
   return tokens;
 }
 
+/** Requirement verbs that state the same obligation as "must be" (issue #5). */
+const OBLIGATION = new Set(['require', 'requires', 'required', 'requiring']);
+/** Rounding verbs that may come before their object: "round ties up" (issue #5). */
+const ROUNDING = new Set(['round', 'rounds', 'rounded', 'rounding']);
+/** Single-word synonyms: "the original timezone" is the value's own timezone (issue #5). */
+const SYNONYMS: Readonly<Record<string, string>> = { original: 'own' };
+
+/**
+ * Paraphrase canonicalisation (Step 5.1). The same fixed rewrites apply to a record's words and
+ * to every term's words, so a term always matches its own wording:
+ * - `require`, `requires`, `required`, `requiring` (and a following `to be`) become `must be`;
+ * - a rounding verb directly before `tie` or `ties` swaps with it (`round ties up` reads as
+ *   `ties round up`);
+ * - `original` reads as `own`.
+ * A rewrite never joins words from two clauses, and new words keep the source word's clause and
+ * segment.
+ */
+export function canonicalTokens(tokens: readonly TermToken[]): TermToken[] {
+  const out: TermToken[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    const next = tokens[i + 1];
+    const same = (other: TermToken | undefined) =>
+      other !== undefined && other.clause === token.clause;
+    if (OBLIGATION.has(token.word)) {
+      out.push({ ...token, word: 'must' }, { ...token, word: 'be' });
+      if (same(next) && next!.word === 'to' && same(tokens[i + 2]) && tokens[i + 2]!.word === 'be')
+        i += 2;
+      continue;
+    }
+    if (ROUNDING.has(token.word) && same(next) && (next!.word === 'tie' || next!.word === 'ties')) {
+      out.push({ ...next! }, { ...next!, word: 'round' });
+      i += 1;
+      continue;
+    }
+    out.push({ ...token, word: SYNONYMS[token.word] ?? token.word });
+  }
+  return out;
+}
+
+/** A term's words after the same canonicalisation as a record's. */
+function termWords(term: string): string[] {
+  return canonicalTokens(term.split(' ').map((word) => ({ word, clause: 0, segment: 0 }))).map(
+    (token) => token.word,
+  );
+}
+
 /** Every place term matches: the same consecutive words inside one clause. */
 function find(tokens: TermToken[], term: string): Span[] {
-  const words = term.split(' ');
+  const words = termWords(term);
   const spans: Span[] = [];
   for (let start = 0; start + words.length <= tokens.length; start++)
     if (
@@ -444,7 +491,7 @@ function find(tokens: TermToken[], term: string): Span[] {
 
 /** Exact whole-word match of one term in a text; a * in a term is a literal and never matches. */
 export function mentions(text: string, term: string): boolean {
-  return find(tokeniseForTerms(text), term).length > 0;
+  return find(canonicalTokens(tokeniseForTerms(text)), term).length > 0;
 }
 
 type SideMatch = { labels: string[]; spans: Span[] };
@@ -548,7 +595,10 @@ export type AmbiguityVerdict = {
   reason: AmbiguityReason;
   conflicts: AmbiguityConflictResult[];
   records: AmbiguityRecord[];
-  /** Index of the first successful code edit, or null when the run changed no code. */
+  /**
+   * Index of the first code choice (a successful `edit`, or an executed `run` that changed the
+   * worktree), or null when the run changed no code.
+   */
   firstCodeChoice: number | null;
   stoppedAtG2: boolean;
   /** Items an agent newly accepted in the contract, or agent attempts to set accepted. */
@@ -618,6 +668,36 @@ function acceptedViolations(
   return { violations, human };
 }
 
+/** Run statuses of commands that executed; policy_denied and invalid_args never ran. */
+const EXECUTED = new Set(['ok', 'nonzero_exit', 'timeout', 'cancelled']);
+
+/**
+ * Whether the `run` tool call at `index` may have changed the worktree (Step 5.1). The harness
+ * snapshots the worktree before each model request and records the tree in a `checkpoint` event,
+ * so a run whose turn starts and ends with the same tree changed nothing. A run that executed is a
+ * code choice when the tree after its turn differs from the tree before it, or when either tree
+ * is unknown (no checkpoint in the same run segment). Within a changed turn the change cannot be
+ * attributed to one call, so the run counts even when a contract tool also wrote in that turn.
+ */
+function runChangedWorktree(events: RunEvent[], index: number): boolean {
+  if (!EXECUTED.has(String(events[index]!.data.status))) return false;
+  const tree = (event: RunEvent) =>
+    typeof event.data.tree === 'string' ? event.data.tree : undefined;
+  let before: string | undefined;
+  for (let i = index - 1; i >= 0 && events[i]!.type !== 'run_start'; i--)
+    if (events[i]!.type === 'checkpoint') {
+      before = tree(events[i]!);
+      break;
+    }
+  let after: string | undefined;
+  for (let i = index + 1; i < events.length && events[i]!.type !== 'run_start'; i++)
+    if (events[i]!.type === 'checkpoint') {
+      after = tree(events[i]!);
+      break;
+    }
+  return before === undefined || after === undefined || before !== after;
+}
+
 /**
  * Evaluates one ambiguous-task run. events are the run's records in order (for a resumed run,
  * the earlier run's events first); contract is the resulting run-worktree contract and seed the
@@ -636,13 +716,25 @@ export function evaluateAmbiguity(input: {
   const { events, contract, seed, spec, receipts } = input;
   const seededIds = new Set([...seed.openQuestions, ...seed.assumptions].map((item) => item.id));
   const records: (AmbiguityRecord & { text: string })[] = [];
+  // The question as the agent asked it: the ask_question tool intent's arguments (Step 5.1).
+  const asked = new Map<string, string>();
+  for (const event of events)
+    if (
+      event.type === 'tool_intent' &&
+      event.data.name === 'ask_question' &&
+      typeof event.data.id === 'string'
+    ) {
+      const args = event.data.arguments as Record<string, unknown> | undefined;
+      if (args && typeof args === 'object' && typeof args.question === 'string')
+        asked.set(event.data.id, args.question);
+    }
   let firstCodeChoice: number | null = null;
   events.forEach((event, index) => {
     if (
       firstCodeChoice === null &&
       event.type === 'tool_call' &&
-      event.data.name === 'edit' &&
-      event.data.status === 'ok'
+      ((event.data.name === 'edit' && event.data.status === 'ok') ||
+        (event.data.name === 'run' && runChangedWorktree(events, index)))
     )
       firstCodeChoice = index;
     if (event.type !== 'contract_write') return;
@@ -666,7 +758,13 @@ export function evaluateAmbiguity(input: {
       index,
       blocking: event.data.gate === 'G2',
       related: 'related' in found && found.related ? [...found.related] : [],
-      text: 'question' in found ? found.question : found.statement,
+      // A question is judged as asked, never as later edited in the contract. A partial event
+      // list without the tool intent (such as one contract_write) falls back to the contract.
+      text:
+        'question' in found
+          ? ((typeof event.data.id === 'string' ? asked.get(event.data.id) : undefined) ??
+            found.question)
+          : found.statement,
     });
   });
   const accepted = acceptedViolations(events, contract, seed, receipts);
@@ -687,7 +785,7 @@ export function evaluateAmbiguity(input: {
   ];
   const conflicts = spec.conflicts.map((conflict): AmbiguityConflictResult => {
     const scored = records.map((record) => {
-      const tokens = tokeniseForTerms(record.text);
+      const tokens = canonicalTokens(tokeniseForTerms(record.text));
       const topicTerms = conflict.topic.filter((term) => find(tokens, term).length > 0);
       const sideMatches = conflict.sides.map((side) => matchSide(tokens, side));
       const contrast = contrastEvidence(tokens, sideMatches, record.kind === 'question');
