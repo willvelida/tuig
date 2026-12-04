@@ -25,13 +25,14 @@ export function seatbeltProfile(spec: SandboxSpec): string {
       writable +
       ' (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/fd/"))',
   ];
-  // Later rules win: these files stay unwritable inside the writable worktree (ADR 0063).
-  if (spec.readOnlyFiles?.length)
-    lines.push(
-      '(deny file-write* ' +
-        spec.readOnlyFiles.map((path) => '(literal ' + quote(path) + ')').join(' ') +
-        ')',
-    );
+  // Later rules win: these files stay unwritable inside the writable worktree (ADR 0063). Seatbelt
+  // matches by path, so hard-link creation from them is denied too: a second name would let the
+  // content be rewritten past the path deny. The harness also refuses a gitfile with another link.
+  if (spec.readOnlyFiles?.length) {
+    const literals = spec.readOnlyFiles.map((path) => '(literal ' + quote(path) + ')').join(' ');
+    lines.push('(deny file-write* ' + literals + ')');
+    lines.push('(deny file-link ' + literals + ')');
+  }
   if (spec.hidden.length) {
     lines.push('(deny file-read* ' + subpaths(spec.hidden) + ')');
     lines.push('(allow file-read* ' + subpaths([...spec.readOnly, ...spec.writable]) + ')');
