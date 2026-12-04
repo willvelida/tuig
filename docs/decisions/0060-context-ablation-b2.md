@@ -165,6 +165,13 @@ model's view while every gate stays on.
   do receive the human answers through the resume message), one model with caching and
   run-order effects, the heuristic oracle, the shared files in both conditions and the missing
   independent oracle re-run.
+- **Evidence choice.** Every save of `results.partial.json` increments a `sequence` number,
+  carried across resumes; `results.json` is written only at a normal end, as a copy of the last
+  partial with the same `sequence`. The report reads `results.partial.json` when its `sequence`
+  is higher or its content differs (a resumed attempt threw after the last `results.json`), and
+  `results.json` otherwise. It refuses, with a next action, evidence with an unresolved
+  `inProgress` attempt (run `--resume-partial` to charge it), a `results.json` newer than the
+  partial, and any choice that records less spend than either file.
 - It never writes B0 or B1, never overwrites a comparison and refuses replay evidence unless
   `--allow-replay` (tests only). Part A commits no B2 results and no report; only the plan and
   `README.md`.

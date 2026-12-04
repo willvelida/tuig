@@ -871,6 +871,10 @@ export async function measure(args = process.argv.slice(2), root = ROOT) {
   const context = {
     schema_version: 1,
     baseline: 'B2',
+    // Monotonic across resumes: every save of results.partial.json increments it, and
+    // results.json is written with the same value as the partial it copies, so the report can
+    // tell which file holds the newer evidence.
+    sequence: previous?.sequence ?? 0,
     mode: options.mode,
     isModelBaseline: hosted,
     sourceCommit: previous?.sourceCommit ?? head,
@@ -898,6 +902,7 @@ export async function measure(args = process.argv.slice(2), root = ROOT) {
   write(join(evidence, 'settings.json'), settings);
   if (!hosted) write(join(evidence, 'plan.json'), plan);
   const save = (name) => {
+    context.sequence += 1;
     context.spentUsd = [...results, ...discarded].reduce((sum, r) => sum + r.cost, 0);
     context.incompleteCells = incompleteCells(plan, results);
     write(join(evidence, name), context);
@@ -963,7 +968,8 @@ export async function measure(args = process.argv.slice(2), root = ROOT) {
   }
   context.complete = context.stopped === null && incompleteCells(plan, results).length === 0;
   save('results.partial.json');
-  save('results.json');
+  // The same evidence and sequence number as the partial just saved.
+  write(join(evidence, 'results.json'), context);
   write(join(evidence, 'summary.json'), {
     baseline: 'B2',
     isModelBaseline: hosted,

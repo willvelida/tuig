@@ -3,7 +3,8 @@
 //
 //   node scripts/report-stage4-b2.mjs [--directory DIR] [--allow-replay]
 //
-// Reads results.json (or results.partial.json) and plan.json from the directory (default
+// Reads the newer of results.json and results.partial.json (see loadResults) and plan.json from
+// the directory (default
 // eval/baselines/B2) and writes comparison.json and comparison.md there. Never writes B0 or B1,
 // never overwrites a comparison, and refuses replay evidence unless --allow-replay is given.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -377,12 +378,90 @@ export function markdown(result) {
   return text;
 }
 
+/** The larger of the recorded spentUsd and the sum of the recorded result and discard costs. */
+export function recordedSpend(data) {
+  const costs = [...(data.results ?? []), ...(data.discardedAttempts ?? [])]
+    .map((r) => r.cost)
+    .filter((cost) => typeof cost === 'number');
+  const total = costs.reduce((sum, cost) => sum + cost, 0);
+  return Math.max(typeof data.spentUsd === 'number' ? data.spentUsd : 0, total);
+}
+
+const SPEND_TOLERANCE = 1e-9;
+const refuse = (message, nextAction) =>
+  Object.assign(Error(message), nextAction ? { next_action: nextAction } : {});
+
+/**
+ * Chooses the evidence deterministically. The driver saves results.partial.json at every step
+ * and copies it to results.json only when a measurement ends normally, both carrying the same
+ * monotonic `sequence` (absent, i.e. 0, in files written before the counter existed). So
+ * results.partial.json is used when its sequence is higher or its content differs (a later
+ * --resume-partial attempt threw after the last results.json); results.json otherwise. Refuses
+ * an unresolved in-progress attempt, a results.json newer than the partial, and any choice that
+ * would report less spend than either file records.
+ */
 export function loadResults(directory) {
-  const final = join(directory, 'results.json');
-  const partial = join(directory, 'results.partial.json');
-  if (existsSync(final)) return JSON.parse(readFileSync(final, 'utf8'));
-  if (existsSync(partial)) return JSON.parse(readFileSync(partial, 'utf8'));
-  throw Error('No B2 results in ' + directory + '.');
+  const finalPath = join(directory, 'results.json');
+  const partialPath = join(directory, 'results.partial.json');
+  const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
+  const finalText = read(finalPath);
+  const partialText = read(partialPath);
+  if (finalText === null && partialText === null)
+    throw Error('No B2 results in ' + directory + '.');
+  const final = finalText === null ? null : JSON.parse(finalText);
+  const partial = partialText === null ? null : JSON.parse(partialText);
+  const sequence = (data) => (typeof data?.sequence === 'number' ? data.sequence : 0);
+  let chosen = final ?? partial;
+  let name = final ? 'results.json' : 'results.partial.json';
+  if (final && partial) {
+    if (sequence(final) > sequence(partial))
+      throw refuse(
+        'B2 results.json (sequence ' +
+          sequence(final) +
+          ') is newer than results.partial.json (sequence ' +
+          sequence(partial) +
+          '); the driver never writes them in that order, so the evidence is inconsistent.',
+        'Ask the owner how to treat the B2 results; do not report them.',
+      );
+    if (sequence(partial) > sequence(final) || partialText !== finalText) {
+      chosen = partial;
+      name = 'results.partial.json';
+    }
+  }
+  if (chosen.inProgress)
+    throw refuse(
+      'B2 ' +
+        name +
+        ' has an unresolved in-progress attempt (' +
+        (chosen.inProgress.id ?? 'unknown') +
+        '); its spend is not yet charged, so the evidence understates spend.',
+      'Run the measurement again with --resume-partial to charge the attempt and finish or stop the measurement, then report.',
+    );
+  const spend = recordedSpend(chosen);
+  for (const other of [final, partial])
+    if (other && recordedSpend(other) > spend + SPEND_TOLERANCE)
+      throw refuse(
+        'B2 ' +
+          name +
+          ' records $' +
+          spend.toFixed(4) +
+          ' but other B2 results record $' +
+          recordedSpend(other).toFixed(4) +
+          '; refusing to report evidence that understates spend.',
+        'Ask the owner how to treat the B2 results; do not report them.',
+      );
+  if (typeof chosen.spentUsd === 'number' && chosen.spentUsd + SPEND_TOLERANCE < spend)
+    throw refuse(
+      'B2 ' +
+        name +
+        ' records spentUsd $' +
+        chosen.spentUsd.toFixed(4) +
+        ' but its runs and discarded attempts cost $' +
+        spend.toFixed(4) +
+        '; refusing to report evidence that understates spend.',
+      'Ask the owner how to treat the B2 results; do not report them.',
+    );
+  return chosen;
 }
 
 export function generate(directory = resolve('eval/baselines/B2'), { allowReplay = false } = {}) {
@@ -430,6 +509,7 @@ if (
       console.log('Exit rule overall: ' + result.exitRule.overall.verdict);
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error));
+      if (error?.next_action) console.error('Next action: ' + error.next_action);
       process.exitCode = 1;
     }
 }

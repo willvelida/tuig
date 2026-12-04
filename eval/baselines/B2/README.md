@@ -117,8 +117,9 @@ Results land in `"$clone/eval/baselines/B2/"`: `settings.json`, `results.partial
 then `comparison.json` and `comparison.md` from the report. Scratch workspaces and trust
 state go under the clone's ignored `.tuig/temp/stage4/`.
 
-**After a cap or infrastructure stop:** keep everything. Review `results.json` (its `stopped`
-field says why) and, if the owner approves more spend within the same total cap, continue
+**After a cap or infrastructure stop:** keep everything. Review `results.partial.json` (it is
+always at least as new as `results.json`; its `stopped` field says why) and, if the owner
+approves more spend within the same total cap, continue
 with:
 
 ```sh
@@ -132,4 +133,7 @@ unless `HEAD` is the commit the partial results were measured at (`sourceCommit`
 the same clone at that commit. If an attempt throws, or the driver dies during one, its spend
 is still charged: from the latest run record's totals, or the whole per-run budget when they
 cannot be read (see `discardedAttempts` and ADR 0060). The report can also run on stopped
-results; it marks incomplete cells inconclusive.
+results; it marks incomplete cells inconclusive. It reads `results.partial.json` when that is
+newer than `results.json` (a higher `sequence`, or different content), for example after a
+resumed attempt threw, and refuses evidence with an unresolved `inProgress` attempt (run
+`--resume-partial` first) or evidence that would understate the recorded spend.

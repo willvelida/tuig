@@ -44,6 +44,7 @@ import {
   compareB2,
   exitRule,
   generate,
+  loadResults,
   markdown,
   SENSITIVITY_MARGIN,
 } from '../scripts/report-stage4-b2.mjs';
@@ -723,6 +724,119 @@ test('report generation refuses B0/B1, overwrites and unlabelled replay evidence
     assert.throws(() => generate(resolve(frozen)), /read-only/);
 });
 
+/** A stopped measurement: the first `count` synthetic results and their spend. */
+function stoppedEvidence(count, extra = {}) {
+  const { plan, data } = synthetic();
+  const results = data.results.slice(0, count);
+  return {
+    plan,
+    data: {
+      ...data,
+      results,
+      spentUsd: results.reduce((sum, r) => sum + r.cost, 0),
+      incompleteCells: incompleteCells(plan, results),
+      inProgress: null,
+      ...extra,
+    },
+  };
+}
+
+const evidenceDir = (t, files) => {
+  const dir = mkdtempSync(join(tmpdir(), 'tuig-b2-evidence-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [name, value] of Object.entries(files))
+    writeFileSync(join(dir, name), JSON.stringify(value, null, 2) + '\n');
+  return dir;
+};
+
+test('the report uses a newer partial after a resumed attempt threw, with its runs and spend', (t) => {
+  // An earlier spend-cap stop wrote results.json and the partial at sequence 4.
+  const old = stoppedEvidence(6, {
+    sequence: 4,
+    stopped: { reason: 'spend-cap', before: 'x' },
+  }).data;
+  // A later --resume-partial attempt completed two more runs, then threw: only the partial is
+  // saved, with the charged attempt discarded and an infrastructure stop.
+  const { plan, data } = stoppedEvidence(8);
+  const charged = {
+    ...synthetic().data.results[8],
+    cost: 0.7,
+    infrastructureFailure: true,
+    interrupted: true,
+  };
+  const newer = {
+    ...data,
+    sequence: 9,
+    stopped: { reason: 'infrastructure', at: charged.id, state: null, error: 'boom' },
+    discardedAttempts: [charged],
+    spentUsd: data.spentUsd + 0.7,
+  };
+  const dir = evidenceDir(t, {
+    'plan.json': plan,
+    'results.json': old,
+    'results.partial.json': newer,
+  });
+  const loaded = loadResults(dir);
+  assert.equal(loaded.sequence, 9);
+  assert.equal(loaded.results.length, 8);
+  const result = generate(dir);
+  assert.equal(result.spentUsd, newer.spentUsd);
+  assert.ok(result.spentUsd > old.spentUsd);
+  assert.equal(result.stopped.reason, 'infrastructure');
+  assert.equal(result.overall.on.runs + result.overall.off.runs, 8);
+  assert.match(result.limitations.join('\n'), /1 infrastructure-failed attempt/);
+  // Files written before the counter existed: a partial that differs is still the newer one.
+  const legacy = evidenceDir(t, {
+    'results.json': { ...old, sequence: undefined },
+    'results.partial.json': { ...newer, sequence: undefined },
+  });
+  assert.equal(loadResults(legacy).results.length, 8);
+  // A results.json newer than its partial, or a choice that would understate spend, is refused.
+  const inverted = evidenceDir(t, {
+    'results.json': { ...old, sequence: 10 },
+    'results.partial.json': newer,
+  });
+  assert.throws(() => loadResults(inverted), /newer than results\.partial\.json/);
+  const understated = evidenceDir(t, {
+    'results.json': { ...old, spentUsd: 99 },
+    'results.partial.json': newer,
+  });
+  assert.throws(() => loadResults(understated), /understates spend/);
+  const undercounted = evidenceDir(t, { 'results.partial.json': { ...newer, spentUsd: 0.1 } });
+  assert.throws(() => loadResults(undercounted), /understates spend/);
+});
+
+test('the report refuses evidence with an unresolved in-progress attempt', (t) => {
+  const { plan, data } = stoppedEvidence(6, { sequence: 4 });
+  const marker = { id: 'fix-rounding-on-5', started: true, runIds: [] };
+  const dir = evidenceDir(t, {
+    'plan.json': plan,
+    'results.json': data,
+    'results.partial.json': { ...data, sequence: 5, inProgress: marker },
+  });
+  assert.throws(
+    () => generate(dir),
+    (error) =>
+      /unresolved in-progress attempt/.test(error.message) &&
+      /--resume-partial/.test(error.next_action),
+  );
+  assert.equal(existsSync(join(dir, 'comparison.json')), false);
+  const only = evidenceDir(t, { 'results.partial.json': { ...data, inProgress: marker } });
+  assert.throws(() => loadResults(only), /in-progress/);
+});
+
+test('the report reads results.json unchanged when it is the only results file', (t) => {
+  const { plan, data } = synthetic();
+  const dir = evidenceDir(t, { 'plan.json': plan, 'results.json': data });
+  assert.deepEqual(loadResults(dir), data);
+  const result = generate(dir);
+  assert.deepEqual(result, compareB2(data, plan));
+  // A partial identical to results.json (a normal end) gives the same evidence.
+  const both = evidenceDir(t, { 'results.json': data, 'results.partial.json': data });
+  assert.deepEqual(loadResults(both), data);
+  assert.throws(() => loadResults(evidenceDir(t, {})), /No B2 results/);
+});
+
 test('B0 and B1 bytes are unchanged: every SHA256SUMS entry verifies', () => {
   for (const baseline of ['B0', 'B1']) {
     const dir = join('eval/baselines', baseline);
@@ -782,7 +896,12 @@ test(
       'SHA256SUMS.json',
     ])
       assert.ok(existsSync(join(evidence, name)), name);
-    assert.equal(context.isModelBaseline, false);
+    // A normal end copies the last partial, sequence number included.
+    assert.equal(
+      readFileSync(join(evidence, 'results.json'), 'utf8'),
+      readFileSync(join(evidence, 'results.partial.json'), 'utf8'),
+    );
+    assert.ok(context.sequence > 0);
     assert.equal(context.complete, true);
     assert.equal(context.results.length, 4);
     const by = Object.fromEntries(context.results.map((r) => [r.task + '/' + r.condition, r]));
