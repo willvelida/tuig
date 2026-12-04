@@ -14,9 +14,10 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { runProcess, type ProcessOptions } from '../runner/tools/run.js';
-import { runGit } from './git.js';
+import { ProtectionError } from './protection-error.js';
 import { redactor, REDACTED } from './redact.js';
-import type { Workspace } from './workspace.js';
+import { worktreeGit, type Workspace } from './workspace.js';
+import { stageWorktree, type PinnedGit } from './worktree-git.js';
 
 export const SECRET_GATE_FIX =
   'Install gitleaks on PATH and verify it can scan with detect --no-git; then retry the run. Never put credentials in the result files.';
@@ -76,12 +77,17 @@ export async function secretGate(
     if (options.signal?.aborted) throw new Error('cancelled');
     if (performance.now() >= deadline) throw new Error('preparation_timeout');
   };
-  const read = (args: string[], maxBuffer = MAX_BYTES, env?: NodeJS.ProcessEnv): string => {
+  let git: PinnedGit | undefined;
+  const read = (
+    args: string[],
+    maxBuffer = MAX_BYTES,
+    extraEnv?: Readonly<Record<string, string>>,
+  ): string => {
     check();
-    const result = runGit(args, workspace.path, {
+    const result = git!(args, {
       maxBuffer,
       timeoutMs: Math.max(1, Math.floor(deadline - performance.now())),
-      ...(env ? { env } : {}),
+      ...(extraEnv ? { extraEnv } : {}),
     });
     const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
     if (code === 'ETIMEDOUT') throw new Error('preparation_timeout');
@@ -91,15 +97,21 @@ export async function secretGate(
     return result.stdout;
   };
   try {
+    // Pinned to the Git directory recorded for the worktree; a changed `.git` is refused with
+    // TUIG_E_WORKSPACE before any Git runs on it (ADR 0063).
+    git = worktreeGit(workspace);
     directory = realpathSync(mkdtempSync(join(tmpdir(), 'tuig-secrets-')));
     const sourceDirectory = directory;
     reports = realpathSync(mkdtempSync(join(tmpdir(), 'tuig-secret-report-')));
     // Same private-index snapshot semantics as diff.patch, with the gate's
     // remaining preparation deadline applied to every Git subprocess.
-    const env = { ...process.env, GIT_INDEX_FILE: join(reports, 'index') };
-    read(['read-tree', 'refs/heads/' + workspace.branch], MAX_BYTES, env);
-    read(['add', '--all', '--', '.'], MAX_BYTES, env);
-    const tree = read(['write-tree'], MAX_BYTES, env).trim();
+    const env = { GIT_INDEX_FILE: join(reports, 'index') };
+    const tree = stageWorktree(
+      // The index listing names every tracked path, so it gets the snapshot bound.
+      (args) => read(args, args[0] === 'ls-files' ? MAX_SNAPSHOT : MAX_BYTES, env),
+      'refs/heads/' + workspace.branch,
+      reports,
+    );
     const blobs = new Map<string, string>();
     const changedPaths = new Set<string>();
     const files = new Map<string, string>();
@@ -264,6 +276,8 @@ export async function secretGate(
     if ((result.exitCode === 0) !== (findings.length === 0)) return failure;
     return { enabled: true, status: findings.length ? 'fail' : 'pass', findings };
   } catch (error) {
+    // A changed worktree `.git` is a workspace integrity failure, not a scanner problem.
+    if (error instanceof ProtectionError) throw error;
     if (options.signal?.aborted) return cancelled();
     if (
       error instanceof Error &&
