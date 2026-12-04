@@ -128,6 +128,12 @@ export function validateConfig(value: unknown): string[] {
   )
     errors.push('models.allowedEndpoints must be an array of HTTP(S) URLs without credentials.');
   if (
+    object(models) &&
+    models.promptCaching !== undefined &&
+    typeof models.promptCaching !== 'boolean'
+  )
+    errors.push('models.promptCaching must be true or false.');
+  if (
     object(value.policy) &&
     Array.isArray(value.policy.passEnv) &&
     object(models) &&

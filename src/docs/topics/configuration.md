@@ -73,6 +73,8 @@ Reviewed pytest tasks may provide oracle.hidden, oracle.sha256.hidden and timeou
 
 Native Anthropic mode: set models.adapter to anthropic and models.baseURL to the full Messages URL, such as https://api.anthropic.com/v1/messages. models.apiKeyEnv names the Anthropic API credential variable. Native prices also accept cacheWrite5m and cacheWrite1h. maxOutputTokens defaults to 8192 and effort to medium. Signed assistant thinking blocks are preserved unchanged; native history stays append-only while compatible adapters keep batched masking. Thinking is billed in output; unavailable reasoning subtotals are marked unknown.
 
+Prompt caching (ADR 0059): models.promptCaching is true or false and defaults to false. When true, the native Anthropic adapter adds at most four cache_control breakpoints (5-minute ephemeral): the last tool definition, the system prompt, the first user block (the task and any contract excerpt) and the last block of the latest user message. Nothing else in the request changes and assistant blocks, including signed thinking, are never marked. Caching requires the cacheWrite5m price. Cache reads are billed at the cached price and writes at cacheWrite5m or cacheWrite1h; run totals and summaries record cached, cacheWrite5m and cacheWrite1h tokens. The compatible and replay adapters ignore the setting.
+
 ## Trusted setup before run baselines
 
 Optional `selfHost: {pinnedVersion, pinnedSha256}` requires an external pinned

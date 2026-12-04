@@ -54,6 +54,49 @@ export function anthropicMessages(messages: Message[]): {
   }
   return { system: system.join('\n'), messages: result };
 }
+type WireBlock = Record<string, unknown>;
+type WireMessage = { role: 'user' | 'assistant'; content: WireBlock[] };
+type WireRequest = { system: string | WireBlock[]; messages: WireMessage[]; tools?: WireBlock[] };
+/** Anthropic accepts at most four cache_control breakpoints per request. */
+export const CACHE_BREAKPOINT_LIMIT = 4;
+const marked = (block: WireBlock): WireBlock => ({
+  ...block,
+  cache_control: { type: 'ephemeral' },
+});
+/** Blocks that may carry a breakpoint: never thinking blocks, never empty text. */
+const cacheable = (block: WireBlock | undefined): block is WireBlock =>
+  !!block &&
+  ((block.type === 'text' && typeof block.text === 'string' && block.text.length > 0) ||
+    block.type === 'tool_result');
+/**
+ * Prompt caching (ADR 0059). Adds only cache_control markers, at most four:
+ * 1. the last tool definition (the tool schemas);
+ * 2. the system prompt (the stable prefix: system prompt, tool schema text, AGENTS.md, skills);
+ * 3. the first user block (the task message and the contract excerpt as built at run start);
+ * 4. the last block of the latest user message, so append-only history is cached incrementally.
+ * Assistant blocks, including signed thinking, are never marked or changed. The input is not
+ * mutated; every other byte of the request is unchanged.
+ */
+export function withPromptCaching(request: WireRequest): WireRequest {
+  const tools = request.tools?.length
+    ? [...request.tools.slice(0, -1), marked(request.tools.at(-1)!)]
+    : request.tools;
+  const system =
+    typeof request.system === 'string' && request.system
+      ? [marked({ type: 'text', text: request.system })]
+      : request.system;
+  const messages = request.messages.map((message) => ({
+    role: message.role,
+    content: [...message.content],
+  }));
+  const first = messages[0];
+  if (first?.role === 'user' && cacheable(first.content[0]))
+    first.content[0] = marked(first.content[0]);
+  const last = messages.at(-1);
+  if (messages.length > 1 && last?.role === 'user' && cacheable(last.content.at(-1)))
+    last.content[last.content.length - 1] = marked(last.content.at(-1)!);
+  return { system, messages, ...(tools ? { tools } : {}) };
+}
 export function normalizeAnthropic(value: unknown, prices: Prices): ModelResponse {
   if (
     !object(value) ||
@@ -161,13 +204,32 @@ export function anthropicAdapter(
     throw adapterError('TUIG_E_CONFIG', 'Configured Anthropic credential is unavailable.');
   const maxTokens = config.maxOutputTokens ?? 8192;
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1) throw adapterError('TUIG_E_CONFIG');
+  if (config.promptCaching !== undefined && typeof config.promptCaching !== 'boolean')
+    throw adapterError('TUIG_E_CONFIG');
+  // Caching writes are billed at their own rate, so a cached run must be able to price them.
+  if (config.promptCaching && prices.cacheWrite5m === undefined)
+    throw adapterError('TUIG_E_CONFIG', 'Prompt caching requires the cacheWrite5m price.');
+  const caching = config.promptCaching === true;
   return {
     endpoint,
     model: config.model,
     historyMode: 'append-only',
     async complete(request) {
       endpointPolicy(endpoint, config.allowedEndpoints);
-      const history = anthropicMessages(request.messages);
+      const converted = anthropicMessages(request.messages);
+      const tools = request.tools?.length
+        ? request.tools.map((tool) => ({
+            name: tool.function.name,
+            description: tool.function.description,
+            input_schema: tool.function.parameters,
+          }))
+        : undefined;
+      const plain: WireRequest = {
+        system: converted.system,
+        messages: converted.messages,
+        ...(tools ? { tools } : {}),
+      };
+      const history = caching ? withPromptCaching(plain) : plain;
       const signal = AbortSignal.any([
         AbortSignal.timeout(config.timeoutMs ?? 120000),
         ...(request.signal ? [request.signal] : []),
@@ -189,15 +251,7 @@ export function anthropicAdapter(
             system: history.system,
             messages: history.messages,
             output_config: { effort: config.effort ?? 'medium' },
-            ...(request.tools?.length
-              ? {
-                  tools: request.tools.map((tool) => ({
-                    name: tool.function.name,
-                    description: tool.function.description,
-                    input_schema: tool.function.parameters,
-                  })),
-                }
-              : {}),
+            ...(history.tools ? { tools: history.tools } : {}),
           }),
         });
       } catch {
