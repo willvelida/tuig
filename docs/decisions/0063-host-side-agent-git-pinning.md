@@ -1,7 +1,7 @@
 # Host-side agent Git: a pinned Git directory, neutralised programs and a read-only gitfile
 
-- Status: Proposed (Step 5.1 attempt 2; security fix, full scope approved by the owner on
-  2026-12-04; the `src/sandbox/**` change is flagged for security review)
+- Status: Proposed (Step 5.1 attempts 2 and 3; security fixes, full scope approved by the owner
+  on 2026-12-04 and 2026-12-05; the `src/sandbox/**` changes are flagged for security review)
 - Date: 2026-12-05
 - Follows: ADR 0030 (the agent Git tool), ADR 0034 (OS sandbox), ADR 0061 (protected commits)
 
@@ -31,49 +31,83 @@ reads its own configuration. An agent can build that repository and add the gitl
 `add -A`, which runs nothing in it. The next agent Git call then ran the nested repository's
 filter on the host. This was reproduced too.
 
+A second review (attempt 3) found two more paths, both through the harness's own Git calls on the
+worktree, which the first fix left discovering the repository through the gitfile:
+
+- (HIGH, reproduced on Git for Windows 2.49) The submodule check looked only at the index and
+  only at the moment of an agent call, and only if the nested `.git` existed then. An agent could
+  stage a nested repository as a submodule (`add`), hide its `.git` (`mv sub/.git sub/.gitx`),
+  `commit` (the check passed), and put the `.git` back. From then on every harness snapshot
+  (`read-tree HEAD` plus `add --all` on a private index, behind checkpoints, approval-prompt diff
+  stats, `diff.patch`, cleanup, the secret gate and the protected-test checks) compared that
+  submodule with the worktree, for which Git runs `git status` inside the nested repository, under
+  its own configuration. Its filter ran on the host at the next turn's checkpoint.
+  `diff.ignoreSubmodules=all` does not change this: `add` does not read it, and takes no
+  `--ignore-submodules`.
+- (HIGH, macOS, not reproduced here) Seatbelt denies writes by path. `ln .git g` then rewriting
+  `g` changes the gitfile through a second name. Agent Git refused the result, but the next
+  checkpoint (with no identity check before it) found the repository through the rewritten
+  gitfile and ran the agent-built Git directory's filter on the host. Linux is unaffected
+  (`link()` across the read-only bind fails with `EXDEV`).
+
+The failing-first tests reproduced both on Git for Windows 2.49: the reported submodule sequence
+through a whole run (the nested filter ran on the host after the restore), each harness call with
+a submodule in HEAD (checkpoint, diff stat, `diff.patch`, protected-test check, secret gate,
+restore, cleanup) and each with a rewritten gitfile (every one of them ran the filter).
+
 ## Decision
 
-**1. Pin the repository.** Every host-side agent Git call (`commitPaths`, `gitTool` and the
-revision checks it makes) passes `--git-dir=<recorded>` and `--work-tree=<worktree>`, so Git
-never discovers a repository from the worktree. The Git directory is the one the harness
-recorded in `run_start.workspaceIdentity` right after creating the worktree, before any agent
-action (on resume, the recorded value is reused). `run` threads it to the tools as
-`ToolOptions.gitDir`. Before each agent Git call, `agentGitDir` checks the worktree's `.git`:
-it must be a regular file of at most 4 KiB whose `gitdir:` resolves to the recorded directory
-(or that directory itself). A gitfile naming anything else, a symlink, a directory or a missing
-`.git` is refused with `TUIG_E_WORKSPACE` (no new error code: it is the same "workspace Git
-identity changed" class `verifyWorkspace` already reports) and recorded as `policy_denied`
-(`tool: git`, `rule: git-identity`, with the code and the fix). Without a recorded directory
-(direct tool use on a plain repository, as in tests) only a real `.git` directory is used; a
-gitfile is never trusted.
+**1. Pin the repository.** Every host-side Git call on a run worktree passes
+`--git-dir=<recorded>` and `--work-tree=<worktree>`, so Git never discovers a repository from the
+worktree. That covers the agent's (`commitPaths`, `gitTool` and the revision checks it makes) and,
+since attempt 3, the harness's own (item 4). The Git directory is the one the harness recorded in
+`run_start.workspaceIdentity` right after creating the worktree, before any agent action (on
+resume, the recorded value is reused). `run` threads it to the tools as `ToolOptions.gitDir` and
+keeps it on the `Workspace` (`gitDir`). Before each call, `trustedGitDir` (`agentGitDir` for the
+agent tool) checks the worktree's `.git`: it must be a regular file of at most 4 KiB, with no
+other hard link (`nlink` 1, on every platform), whose `gitdir:` resolves to the recorded directory
+(or that directory itself). A gitfile naming anything else or linked under a second name, a
+symlink, a directory or a missing `.git` is refused with `TUIG_E_WORKSPACE` (no new error code:
+it is the same "workspace Git identity changed" class `verifyWorkspace` already reports). An agent
+call is recorded as `policy_denied` (`tool: git`, `rule: git-identity`, with the code and the
+fix); a refused checkpoint as `policy_denied` (`tool: workspace_integrity`), and the run stops in
+`ERROR` with that error. Without a recorded directory (direct use on a plain repository, as in
+tests) only a real `.git` directory is used; a gitfile is never trusted.
 
 **2. Neutralise program-running configuration.** The agent Git environment stays built from
 scratch (only `PATH` and the locale are inherited, so no `GIT_*` variable from the harness
 reaches it) with a throwaway `HOME` and no system configuration, and adds
 `GIT_ATTR_NOSYSTEM=1`, `GIT_EDITOR=false`, `GIT_SEQUENCE_EDITOR=false` and
-`GIT_NO_LAZY_FETCH=1`. Every call adds `--no-pager` and forces `core.attributesFile=/dev/null`,
-`core.editor=false`, `sequence.editor=false`, `core.pager=cat`, `gc.auto=0`,
-`maintenance.auto=false`, `protocol.allow=never`, `status.submoduleSummary=false` and no
-signing, on top of the existing `core.hooksPath`, `core.fsmonitor`, `--no-ext-diff`,
-`--no-textconv` and `--no-verify`.
+`GIT_NO_LAZY_FETCH=1`. Every pinned call (agent and harness) adds `--no-pager` and forces
+`core.attributesFile=/dev/null`, `core.editor=false`, `sequence.editor=false`, `core.pager=cat`,
+`gc.auto=0`, `maintenance.auto=false`, `protocol.allow=never`, `status.submoduleSummary=false`,
+`submodule.recurse=false` and `diff.submodule=short` (the `diff` format that runs Git inside a
+submodule is never used), on top of the existing `core.hooksPath`, `core.fsmonitor`,
+`--no-ext-diff`, `--no-textconv` and (agent) `--no-verify`. Agent calls also turn signing off.
 
 Filters: commands for filter drivers live only in configuration, while the attribute that
 selects a driver can come from in-tree `.gitattributes`, `info/attributes` or an attributes
-file. So before each call the harness lists every `filter.<driver>.*` key in the effective
-configuration (`git config --get-regexp`, with the same pinned Git directory and environment as
-the call itself) and switches each driver off with empty `clean`, `smudge` and `process`
-commands and `required=false`, which Git treats as no filter. A driver name containing `=`
-(which `-c` cannot express) is refused. This works whatever assigns the driver, needs no
-particular Git version, and keeps the call's other attributes (line endings, encodings).
-Alternatives considered: `--attr-source`/`GIT_ATTR_SOURCE` (Git 2.40 and later; ignores in-tree
-attributes but not `info/attributes`, and changes line-ending handling) and refusing calls when
-any attribute names a filter (needs every attribute source parsed, including `info/attributes`).
+file. So before each call (once per harness operation) the harness lists every
+`filter.<driver>.*` key in the effective configuration (`git config --get-regexp`, with the same
+pinned Git directory and environment as the call itself) and switches each driver off with empty
+`clean`, `smudge` and `process` commands and `required=false`, which Git treats as no filter. A
+driver name containing `=` (which `-c` cannot express) is refused. This works whatever assigns the
+driver, needs no particular Git version, and keeps the call's other attributes (line endings,
+encodings). Alternatives considered: `--attr-source`/`GIT_ATTR_SOURCE` (Git 2.40 and later;
+ignores in-tree attributes but not `info/attributes`, and changes line-ending handling) and
+refusing calls when any attribute names a filter (needs every attribute source parsed, including
+`info/attributes`).
 
-Submodules: before each call the harness reads the index (`ls-files --stage`) and refuses the
-call when a gitlink's worktree path contains `.git`. A run worktree never initialises
-submodules, so such a repository was made during the run. Untracked nested repositories are not
-entered by Git and stay allowed. Configuration alone cannot stop the nested call: `.gitmodules`
-can override `diff.ignoreSubmodules`, and `add` and `commit` take no `--ignore-submodules`.
+Submodules (agent Git): before each call the harness reads the index (`ls-files --stage`) and, if
+it has none, the HEAD tree (`ls-tree -r`), and refuses the call while either holds a submodule
+(gitlink) entry, whether or not a repository is at its path at that moment. The attempt 2 check
+(refuse only while the nested `.git` existed) let the entry be committed with the `.git` hidden.
+Adding an untracked nested repository (`add -A`) records a gitlink from its HEAD and runs nothing
+in it, so that call is still allowed; every later agent call, the commit included, is then
+refused for the rest of the run, since no agent Git verb can unstage the entry (see the open
+question below). Configuration alone
+cannot stop the nested call: `.gitmodules` can override `diff.ignoreSubmodules`, and `add` and
+`commit` take no `--ignore-submodules`.
 
 The real Git directory and its common directory are not writable from the sandbox: the sandbox
 binds only the worktree, the tool's temporary home and host-pinned outputs as writable, and the
@@ -84,32 +118,90 @@ off too.
 
 **3. Close the sandbox write path.** `runProcess` marks the worktree's `.git` read-only inside
 the sandbox when it is a regular file (a gitfile): bubblewrap re-binds it with `--ro-bind` after
-the writable binds, so writing, renaming over or unlinking it fails; the Seatbelt profile adds
-`(deny file-write* (literal "<worktree>/.git"))` after the write allowance. A `.git` directory
-(a plain repository) keeps its old behaviour. Everything else in the worktree stays writable.
+the writable binds, so writing, renaming over or unlinking it fails (and `link()` across the bind
+fails with `EXDEV`); the Seatbelt profile adds `(deny file-write* (literal "<worktree>/.git"))`
+and, since attempt 3, `(deny file-link (literal "<worktree>/.git"))` after the write allowance,
+so a hard link cannot give the gitfile a second, writable name. A `.git` directory (a plain
+repository) keeps its old behaviour. Everything else in the worktree stays writable.
+
+**4. Pin the harness's own worktree Git (attempt 3).** `harnessGit` (in
+`src/engine/worktree-git.ts`, shared with the agent tool's `pinnedGit`) checks the gitfile as in
+item 1, then runs Git pinned and neutralised as in item 2, with the harness's environment minus
+the variables that relocate Git (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`,
+object-directory variables, `GIT_NAMESPACE`, `GIT_EXTERNAL_DIFF`, `GIT_DIFF_OPTS`) and with
+`GIT_ATTR_NOSYSTEM=1`, `GIT_EDITOR=false`, `GIT_SEQUENCE_EDITOR=false`, `GIT_PAGER=cat`,
+`GIT_NO_LAZY_FETCH=1` and `GIT_TERMINAL_PROMPT=0`. The human's global and system configuration
+(identity, line endings, signing of checkpoint commits) still apply, as before. Pinned sites:
+`snapshotTree`, `checkpoint`, `diffPatch`, `diffStat`, `cleanupWorkspace` (except
+`worktree remove --force`, which runs in the main checkout and with `--force` runs no status in
+the worktree), `restoreCheckpoint` and `openWorkspace` in `workspace.ts`; `workspaceIdentity` and
+`verifyWorkspace`; `protectionState`, `changedTests` and the ignored-test listing; and every Git
+call of the secret gate, which now lets the `TUIG_E_WORKSPACE` refusal through instead of
+reporting a scanner failure. The hidden-oracle snapshot copies files and runs no Git. Calls on the
+main checkout (`mainStatus`, `createWorkspace`, trust and receipts identity, task and oracle
+loading) are unchanged: that repository is the human's.
+
+A worktree opened without a recorded directory (cleaning up a run that failed in setup, before
+`run_start` recorded one; reading the worktree contract for `answer` on an old record) uses the
+directory the main repository registered for it: the entry of `<common>/worktrees/` whose
+`gitdir` file points back at `<worktree>/.git`. It is read from the main repository's Git
+directory, never from the worktree, and the gitfile must still name it. `createWorkspace` takes
+the directory the same way, so the recorded value never comes from the gitfile either.
+
+**5. Submodules in harness snapshots: keep, never enter (attempt 3).** Neither refuse nor strip.
+`stageWorktree` (behind every snapshot, including the secret gate's) reads the starting tree into
+the private index, lists its gitlinks, and excludes their paths from `add --all` (a NUL-separated
+pathspec file with `:(exclude,literal)<path>` entries), so each keeps the commit the tree records
+and Git never compares it with the worktree. Refusing would stop every run in a repository whose
+base has submodules (a run worktree never initialises them), and stripping would record a
+spurious submodule deletion in every checkpoint, `diff.patch` and the final cleanup commit for
+such a repository. Files the agent writes under such a path are not snapshotted, as before (Git
+never added content inside a submodule path). A nested repository that is not in the starting
+tree is still recorded as a new gitlink from its HEAD, as before; that reads its references and
+runs nothing in it. Normal repositories (no gitlinks) take exactly the old `add --all -- .`.
 
 ## Consequences
 
-- An agent can no longer make host-side agent Git run a program from configuration it wrote.
-  The tampered gitfile is refused and recorded, and the run's final `verifyWorkspace` fails it
-  with `TUIG_E_WORKSPACE` as before.
-- Agent `git add` and `commit` never run filters, including a human-configured one in the real
-  repository configuration (for example Git LFS in `.git/config`): such a file is staged as
-  written. The harness's own snapshots and checkpoints are unchanged.
-- An agent call is refused while a submodule entry has a repository at its path; removing either
-  lets it proceed.
+- An agent can no longer make host-side Git, the agent's or the harness's, run a program from
+  configuration it wrote or from a nested repository. A tampered or hard-linked gitfile is
+  refused with `TUIG_E_WORKSPACE` at the next Git call on the worktree, agent or harness, and
+  recorded.
+- Pinned Git (agent and harness) never runs filters, including a human-configured one (for
+  example Git LFS): such a file is snapshotted and staged as written. For repositories without
+  filter drivers, checkpoint trees, refs, diffs and secret-gate results are unchanged; for one
+  that uses a filter (LFS), checkpoints, `diff.patch` and the cleanup commit now hold the raw
+  file content instead of the filtered form.
+- Agent Git is refused in any run whose base commit has submodules, and once the agent stages
+  one; the harness still checkpoints such runs.
 - A commit without `-m` fails at once (`core.editor=false`), as it could only hang or fail
   before.
-- Each agent Git call runs two more short Git commands (configuration and index listing).
-- Residual: on macOS, Seatbelt denies by path, so a hard link to the gitfile could still change
-  its content; pinning (item 1) makes that harmless to agent Git, and the gitfile check refuses
-  it. Harness-internal Git calls on the worktree (snapshots, checkpoints, cleanup, the secret
-  gate and protected-test checks) still find the repository through the gitfile; with item 3 a
-  sandboxed agent cannot change it, and without a sandbox `run` is not confined anyway.
-- Tests: `test/git-host-exec.test.mjs`. The agent-built Git directory (filter and editor), a
-  filter in an agent-writable `.git` directory, a filter in the real configuration with a
-  worktree `.gitattributes`, and a nested-repository submodule each ran their payload on the
-  host before the change and run nothing after; a tampered gitfile is refused with
-  `TUIG_E_WORKSPACE` and recorded; the bubblewrap argv and Seatbelt profile keep the gitfile
-  read-only; and (with a real sandbox, mandatory under `TUIG_REQUIRE_SANDBOX=1`) a confined
-  `run` cannot rewrite, replace or remove the gitfile or write the real Git directory.
+- Each agent Git call runs two to four more short Git commands (configuration, index and, when
+  the index has no submodule, HEAD listings); each harness operation on the worktree runs one
+  more (configuration) and each snapshot one more (index listing).
+- Residual: Seatbelt `file-link` has not been run here (no Mac); it is checked by the profile
+  unit test and by the macOS CI job, where an unknown operation would fail every sandboxed
+  command. If Seatbelt matches `file-link` against the new name rather than the existing file,
+  the deny does not apply, and the `nlink` refusal and pinning remain the protection: a
+  rewritten gitfile is never used, only refused. Between the rewrite and the next Git call
+  nothing runs Git on the worktree.
+- Residual: a gitfile replaced and restored between two harness calls is not detected; nothing
+  reads it in between, so nothing is run from it.
+- Open question (owner): the attempt 3 scope also asked to refuse an agent `add` that would
+  create a submodule entry. `test/git-host-exec.test.mjs` (attempt 2) asserts that such an
+  `add -A` succeeds, and existing assertions are not changed without approval, so that part is
+  not implemented pending a decision. The security property holds without it (the commit that
+  would put the entry into HEAD is refused, and harness snapshots never enter a submodule), but an
+  agent that stages a nested repository loses agent Git for the rest of the run.
+- Tests: `test/git-host-exec.test.mjs` (attempt 2) and `test/git-harness-pinning.test.mjs`
+  (attempt 3). Attempt 2: the agent-built Git directory (filter and editor), a filter in an
+  agent-writable `.git` directory, a filter in the real configuration with a worktree
+  `.gitattributes`, and a nested-repository submodule each ran their payload on the host before
+  the change and run nothing after; a tampered gitfile is refused with `TUIG_E_WORKSPACE` and
+  recorded; the bubblewrap argv and Seatbelt profile keep the gitfile read-only; and (with a real
+  sandbox, mandatory under `TUIG_REQUIRE_SANDBOX=1`) a confined `run` cannot rewrite, replace or
+  remove the gitfile or write the real Git directory. Attempt 3, each failing before the change:
+  the reported hide-commit-restore sequence through a whole run; every harness call with a
+  submodule in HEAD and a nested repository with a filter at its path (no Git inside it, the
+  entry kept); every harness call with a rewritten gitfile (refused, nothing run), in a direct
+  call and between two turns of a run; a gitfile with a second hard link refused by agent and
+  harness Git (skipped where hard links are unsupported); and the Seatbelt `file-link` deny.
