@@ -69,6 +69,8 @@ const WEIGHTS = {
   'run.test.mjs': 11,
   'safety.test.mjs': 22,
   'sandbox.test.mjs': 27,
+  // Step 5.1 attempt 5: 11.4 s and 11.4 s wall on two WSL passes (bubblewrap, sandbox required).
+  'sandbox-hard-links.test.mjs': 12,
   'search-sandbox.test.mjs': 6,
   'secret-gate.test.mjs': 54,
   'self-host.test.mjs': 35,
