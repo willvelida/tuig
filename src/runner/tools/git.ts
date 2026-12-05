@@ -1,7 +1,8 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { lstatSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { type GitResult } from '../../engine/git.js';
+import { ProtectionError } from '../../engine/protection-error.js';
 import { gitlinkPaths, pinnedGit, trustedGitDir } from '../../engine/worktree-git.js';
 
 /**
@@ -380,7 +381,8 @@ const AGENT_CONFIG: readonly string[] = [
  * repository is at its path now: status, diff, add and commit check such a submodule by running
  * Git inside it, where its own configuration (filters included) applies and nothing here can
  * switch it off, and the repository can be put back between calls. A gitlink in HEAD would also
- * reach the harness's own snapshots. Adding an untracked nested repository runs nothing in it.
+ * reach the harness's own snapshots. Adding an untracked nested repository runs nothing in it;
+ * refuseNestedRepositories refuses such an add (or commit) first, so the agent is not locked out.
  */
 function refuseSubmodules(git: Git): void {
   const index = git(['ls-files', '--stage', '-z']);
@@ -406,6 +408,96 @@ function refuseSubmodules(git: Git): void {
         ' refused while any submodule entry exists.',
     );
 }
+
+/** What to do instead of an agent `git add` or `commit` refused for a nested repository (ADR 0063). */
+export const NESTED_REPOSITORY_FIX =
+  "Remove or rename the nested repository's .git, or leave its directory out of the add or" +
+  ' commit (a narrower pathspec, an :(exclude) pathspec or a .gitignore entry), then try again.';
+
+/** True when `path` is a directory with a `.git` entry (file, directory or link) in it. */
+function holdsDotGit(path: string): boolean {
+  try {
+    if (!lstatSync(path).isDirectory()) return false;
+    lstatSync(join(path, '.git'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Refuses an agent `git add` or `git commit` that would stage a nested repository as a submodule
+ * (gitlink) entry, before Git runs: once staged, refuseSubmodules refuses every later agent Git
+ * call and no agent verb can unstage it, and a committed one would reach HEAD (ADR 0063). Up to
+ * two read-only listings, run with the same pinned Git:
+ * - for `add` other than `-u` (which adds nothing untracked): untracked paths within the add's
+ *   pathspec, honouring ignore rules (`ls-files --others --exclude-standard`). Git descends into
+ *   untracked directories exactly as `add` does and stops at a nested repository, which it lists
+ *   as `dir/`; it only reads that repository's `.git` and runs nothing in it. A commit never adds
+ *   an untracked path, so it skips this listing;
+ * - tracked paths changed in the worktree (`ls-files --modified`) that are now a directory holding
+ *   a `.git`, which `add`, `commit -a` and `commit <pathspec>` would stage as a gitlink in place of
+ *   the file. This listing is not limited to the pathspec (`add b/` stages tracked file `b` as a
+ *   gitlink, but `ls-files -- b/` does not match it), so such a directory refuses any add, and any
+ *   commit that takes `-a` or a pathspec.
+ * A plain `add` without a pathspec adds nothing, and a plain `commit` commits only the index
+ * (where refuseSubmodules already refuses a gitlink); neither is checked. A listing that fails
+ * (for example a pathspec outside the repository, which the call would reject too) is returned as
+ * the call's result, so the add or commit never runs unchecked.
+ */
+function refuseNestedRepositories(
+  root: string,
+  git: Git,
+  subcommand: 'add' | 'commit',
+  argv: string[],
+): GitResult | undefined {
+  let update = false;
+  let all = false;
+  const pathspecs: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === '--') {
+      pathspecs.push(...argv.slice(i + 1));
+      break;
+    }
+    // Only commit's `-m`/`--message` take a value (gitArgv keeps `--message=x` as one argument).
+    if (arg === '-m' || arg === '--message') i++;
+    else if (subcommand === 'add' && (arg === '-u' || arg === '--update')) update = true;
+    else if (arg === '-A' || arg === '-a' || arg === '--all') all = true;
+    else if (!arg.startsWith('-')) pathspecs.push(arg);
+  }
+  if (!update && !all && pathspecs.length === 0) return undefined;
+  const refuse = (path: string): never => {
+    throw new ProtectionError(
+      'TUIG_E_WORKSPACE',
+      'Git ' +
+        subcommand +
+        ' would stage the nested repository ' +
+        JSON.stringify(path) +
+        ' as a submodule entry, after which agent Git is refused; nothing was staged. ' +
+        NESTED_REPOSITORY_FIX,
+      NESTED_REPOSITORY_FIX,
+    );
+  };
+  if (subcommand === 'add' && (!update || all)) {
+    const others = git([
+      'ls-files',
+      '--others',
+      '--exclude-standard',
+      '-z',
+      ...(pathspecs.length ? ['--', ...pathspecs] : []),
+    ]);
+    if (others.error || others.status !== 0) return others;
+    const nested = others.stdout.split('\0').find((path) => path.endsWith('/'));
+    if (nested !== undefined) refuse(nested.slice(0, -1));
+  }
+  const modified = git(['ls-files', '--modified', '-z']);
+  if (modified.error || modified.status !== 0) return modified;
+  for (const path of modified.stdout.split('\0'))
+    if (path !== '' && holdsDotGit(join(root, path))) refuse(path);
+  return undefined;
+}
+
 /**
  * The worktree-relative paths an agent `git commit` with these arguments would include, as a
  * sorted superset (Step 5.1): every path staged against HEAD (or against the empty tree on an
@@ -474,11 +566,12 @@ export function gitTool(
   return withAgentGit((env) => {
     const git: Git = pinnedGit(root, pinned, env, AGENT_CONFIG);
     refuseSubmodules(git);
-    const result = git([
-      subcommand,
-      ...FORCED[subcommand],
-      ...excludeSkills(git, subcommand, argv),
-    ]);
+    const failed =
+      subcommand === 'add' || subcommand === 'commit'
+        ? refuseNestedRepositories(root, git, subcommand, argv)
+        : undefined;
+    const result =
+      failed ?? git([subcommand, ...FORCED[subcommand], ...excludeSkills(git, subcommand, argv)]);
     const timeout = (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
     const output =
       result.stdout +

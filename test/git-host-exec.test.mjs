@@ -284,9 +284,12 @@ test('a submodule whose nested repository the agent built is refused before Git 
     join(sub, '.git', 'config'),
     '[filter "x"]\n\tclean = ' + f.program('nested') + '\n',
   );
-  // Adding the nested repository records a gitlink and runs nothing in it.
-  assert.equal(gitTool(wt, 'add', ['-A'], gitDir).status, 'ok');
+  // An agent add of the nested repository is refused before Git runs and stages no gitlink.
+  assert.equal(attempt(() => gitTool(wt, 'add', ['-A'], gitDir))?.code, 'TUIG_E_WORKSPACE');
+  assert.deepEqual(gitlinks(wt), []);
   assert.deepEqual(f.fired(), []);
+  // A gitlink staged outside the agent tool (here by the test, as the human could) stays refused.
+  git(wt, ['add', 'sub']);
   // Same size, newer time: Git must re-read the nested file through the nested filter.
   writeFileSync(join(sub, 'f.txt'), 'g\n');
   for (const [subcommand, args] of [
@@ -302,6 +305,190 @@ test('a submodule whose nested repository the agent built is refused before Git 
   const error = attempt(() => commitPaths(wt, ['-a', '-m', 'x'], gitDir));
   assert.deepEqual(f.fired(), []);
   assert.match(String(error), /submodule/i);
+});
+
+/** A committed repository at `dir` (created), with a filter its own configuration runs. */
+function nestedRepo(f, dir) {
+  mkdirSync(dir, { recursive: true });
+  git(dir, ['init', '-q', '-b', 'main']);
+  writeFileSync(join(dir, 'f.txt'), 'f\n');
+  writeFileSync(join(dir, '.gitattributes'), '* filter=x\n');
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-q', '-m', 'nested']);
+  appendFileSync(
+    join(dir, '.git', 'config'),
+    '[filter "x"]\n\tclean = ' + f.program('nested') + '\n',
+  );
+}
+
+/** The submodule (gitlink) entries in the worktree's index. */
+function gitlinks(wt) {
+  return git(wt, ['ls-files', '--stage'])
+    .split('\n')
+    .filter((line) => line.startsWith('160000 '));
+}
+
+test('an agent git add that would stage a nested repository as a submodule is refused first', (t) => {
+  const f = fixture(t);
+  const { wt, gitDir } = worktree(t, f);
+  writeFileSync(join(wt, '.gitignore'), '.tuig/temp/\nignored/\n');
+  git(wt, ['add', '.gitignore']);
+  git(wt, ['commit', '-q', '-m', 'ignore']);
+  nestedRepo(f, join(wt, 'sub'));
+  // Two directories deep: Git descends into `outer` and `inner` and stops at `deep`.
+  nestedRepo(f, join(wt, 'outer', 'inner', 'deep'));
+  writeFileSync(join(wt, 'outer', 'plain.txt'), 'plain\n');
+  const outcome = (args) => {
+    const error = attempt(() => gitTool(wt, 'add', args, gitDir));
+    const links = gitlinks(wt);
+    // Each case starts from a clean index, so every one is checked on its own.
+    git(wt, ['reset', '-q']);
+    return {
+      add: args.join(' '),
+      code: error?.code,
+      message: /nested repository/.test(String(error)),
+      fix: /\.git/.test(error?.fix ?? ''),
+      links: links.length,
+    };
+  };
+  const refused = (args) => ({
+    add: args.join(' '),
+    code: 'TUIG_E_WORKSPACE',
+    message: true,
+    fix: true,
+    links: 0,
+  });
+  const cases = [['sub'], ['sub/'], ['-A'], ['--all', '--', '.'], ['outer'], ['-A', 'outer']];
+  assert.deepEqual(cases.map(outcome), cases.map(refused));
+  // A tracked file replaced by a nested repository: `add -u` would stage it as a gitlink.
+  rmSync(join(wt, 'b.txt'));
+  nestedRepo(f, join(wt, 'b.txt'));
+  const tracked = [['-u'], ['b.txt/']];
+  assert.deepEqual(tracked.map(outcome), tracked.map(refused));
+  assert.deepEqual(f.fired(), [], 'an add entered a nested repository');
+  rmSync(join(wt, 'b.txt'), { recursive: true, force: true });
+  writeFileSync(join(wt, 'b.txt'), 'other\n');
+  // Ordinary files next to a nested repository, and a nested repository under an ignored
+  // directory, behave as before.
+  writeFileSync(join(wt, 'a.txt'), 'fixed\n');
+  nestedRepo(f, join(wt, 'ignored', 'repo'));
+  const files = gitTool(wt, 'add', ['a.txt', 'outer/plain.txt'], gitDir);
+  assert.equal(files.status, 'ok', files.output);
+  assert.match(git(wt, ['diff', '--cached', '--name-only']), /^a\.txt\nouter\/plain\.txt$/);
+  const ignored = gitTool(wt, 'add', ['ignored'], gitDir);
+  assert.equal(ignored.status, 'nonzero_exit', ignored.output);
+  assert.match(ignored.output, /ignored/);
+  rmSync(join(wt, 'sub'), { recursive: true });
+  rmSync(join(wt, 'outer', 'inner'), { recursive: true });
+  const all = gitTool(wt, 'add', ['-A'], gitDir);
+  assert.equal(all.status, 'ok', all.output);
+  assert.deepEqual(gitlinks(wt), []);
+  assert.deepEqual(f.fired(), []);
+  assert.equal(gitTool(wt, 'commit', ['-m', 'agent'], gitDir).status, 'ok');
+});
+
+test('a refused nested-repository add is recorded as policy_denied with the fix', async (t) => {
+  const f = fixture(t);
+  const { wt, gitDir } = worktree(t, f);
+  nestedRepo(f, join(wt, 'sub'));
+  const store = createRecord(f.root, 'run-nested', { env: {} });
+  const result = await executeTool(
+    { id: 't0', name: 'git', arguments: { subcommand: 'add', args: ['-A'] } },
+    { root: wt, store, allowedCommands: [], gitDir },
+  );
+  assert.equal(result.status, 'policy_denied', result.output);
+  assert.match(result.output, /nested repository/);
+  assert.deepEqual(gitlinks(wt), []);
+  const denied = readRun(store).events.filter((e) => e.type === 'policy_denied');
+  assert.equal(denied.length, 1);
+  assert.equal(denied[0].data.code, 'TUIG_E_WORKSPACE');
+  assert.equal(denied[0].data.tool, 'git');
+  assert.equal(denied[0].data.rule, 'git-nested-repository');
+  assert.match(denied[0].data.next_action, /\.git/);
+  // Afterwards agent Git still works: nothing was staged, so nothing locks it out.
+  const status = await executeTool(
+    { id: 't1', name: 'git', arguments: { subcommand: 'status', args: ['--short'] } },
+    { root: wt, store, allowedCommands: [], gitDir },
+  );
+  assert.equal(status.status, 'ok', status.output);
+});
+
+/** The submodule (gitlink) entries in the worktree's HEAD tree. */
+function headGitlinks(wt) {
+  return git(wt, ['ls-tree', '-r', 'HEAD'])
+    .split('\n')
+    .filter((line) => line.startsWith('160000 '));
+}
+
+test('an agent git commit -a or <pathspec> that would commit a tracked path replaced by a nested repository is refused first', (t) => {
+  const f = fixture(t);
+  const { wt, gitDir } = worktree(t, f);
+  const base = git(wt, ['rev-parse', 'HEAD']);
+  // A tracked file replaced by a nested repository: `commit -a` or `commit b.txt` would stage it
+  // as a gitlink and commit it.
+  rmSync(join(wt, 'b.txt'));
+  nestedRepo(f, join(wt, 'b.txt'));
+  const outcome = (args) => {
+    const error = attempt(() => gitTool(wt, 'commit', args, gitDir));
+    const result = {
+      commit: args.join(' '),
+      code: error?.code,
+      message: /nested repository/.test(String(error)),
+      fix: /\.git/.test(error?.fix ?? ''),
+      index: gitlinks(wt).length,
+      head: headGitlinks(wt).length,
+    };
+    // Each case starts from the base commit and a clean index, so every one is checked alone.
+    git(wt, ['reset', '-q', base]);
+    return result;
+  };
+  const refused = (args) => ({
+    commit: args.join(' '),
+    code: 'TUIG_E_WORKSPACE',
+    message: true,
+    fix: true,
+    index: 0,
+    head: 0,
+  });
+  const cases = [
+    ['-a', '-m', 'x'],
+    ['--all', '-m', 'x'],
+    ['--message=x', '-a'],
+    ['-m', 'x', 'b.txt'],
+    ['-m', 'x', '--', 'b.txt'],
+  ];
+  assert.deepEqual(cases.map(outcome), cases.map(refused));
+  assert.deepEqual(f.fired(), [], 'a commit entered a nested repository');
+  // With the file back, the same commit works as before.
+  rmSync(join(wt, 'b.txt'), { recursive: true, force: true });
+  writeFileSync(join(wt, 'b.txt'), 'changed\n');
+  const commit = gitTool(wt, 'commit', ['-a', '-m', 'agent'], gitDir);
+  assert.equal(commit.status, 'ok', commit.output);
+  assert.match(git(wt, ['show', 'HEAD:b.txt']), /changed/);
+  assert.deepEqual(headGitlinks(wt), []);
+});
+
+test('a refused nested-repository commit is recorded as policy_denied with the fix', async (t) => {
+  const f = fixture(t);
+  const { wt, gitDir } = worktree(t, f);
+  rmSync(join(wt, 'b.txt'));
+  nestedRepo(f, join(wt, 'b.txt'));
+  const store = createRecord(f.root, 'run-nested-commit', { env: {} });
+  const result = await executeTool(
+    { id: 't0', name: 'git', arguments: { subcommand: 'commit', args: ['-a', '-m', 'x'] } },
+    { root: wt, store, allowedCommands: [], gitDir },
+  );
+  assert.equal(result.status, 'policy_denied', result.output);
+  assert.match(result.output, /nested repository/);
+  assert.deepEqual(gitlinks(wt), []);
+  assert.deepEqual(headGitlinks(wt), []);
+  const denied = readRun(store).events.filter((e) => e.type === 'policy_denied');
+  assert.equal(denied.length, 1);
+  assert.equal(denied[0].data.code, 'TUIG_E_WORKSPACE');
+  assert.equal(denied[0].data.tool, 'git');
+  assert.equal(denied[0].data.rule, 'git-nested-repository');
+  assert.match(denied[0].data.next_action, /\.git/);
+  assert.deepEqual(f.fired(), []);
 });
 
 test('the sandbox spec keeps a worktree gitfile read-only (bwrap argv and seatbelt profile)', (t) => {

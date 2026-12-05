@@ -195,6 +195,7 @@ test('Finding 1: a submodule committed while its .git was hidden never makes a c
       " nested\\n');fs.writeFileSync('.gitattributes','* filter=x\\n');",
   );
   steps.hide = script(f0, 'hide', "fs.renameSync('sub/.git','sub/.gitx');");
+  steps.add = script(f0, 'add', "git('add','sub');");
   steps.restore = script(
     f0,
     'restore',
@@ -202,10 +203,10 @@ test('Finding 1: a submodule committed while its .git was hidden never makes a c
       "const t=new Date(Date.now()+120000);fs.utimesSync('sub/f.txt',t,t);",
   );
   const f = fixture(t, {
-    allowed: [steps.nest, steps.hide, steps.restore],
+    allowed: [steps.nest, steps.add, steps.hide, steps.restore],
     steps: [
       [runCall('nest', steps.nest)],
-      [gitCall('add', 'add', ['sub'])],
+      [runCall('add', steps.add)],
       [runCall('hide', steps.hide)],
       [gitCall('commit', 'commit', ['-m', 'x'])],
       [runCall('restore', steps.restore)],

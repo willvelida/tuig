@@ -1,6 +1,6 @@
 # Host-side agent Git: a pinned Git directory, neutralised programs and a read-only gitfile
 
-- Status: Proposed (Step 5.1 attempts 2 and 3; security fixes, full scope approved by the owner
+- Status: Proposed (Step 5.1 attempts 2 to 4; security fixes, full scope approved by the owner
   on 2026-12-04 and 2026-12-05; the `src/sandbox/**` changes are flagged for security review)
 - Date: 2026-12-05
 - Follows: ADR 0030 (the agent Git tool), ADR 0034 (OS sandbox), ADR 0061 (protected commits)
@@ -102,12 +102,43 @@ Submodules (agent Git): before each call the harness reads the index (`ls-files 
 it has none, the HEAD tree (`ls-tree -r`), and refuses the call while either holds a submodule
 (gitlink) entry, whether or not a repository is at its path at that moment. The attempt 2 check
 (refuse only while the nested `.git` existed) let the entry be committed with the `.git` hidden.
-Adding an untracked nested repository (`add -A`) records a gitlink from its HEAD and runs nothing
-in it, so that call is still allowed; every later agent call, the commit included, is then
-refused for the rest of the run, since no agent Git verb can unstage the entry (see the open
-question below). Configuration alone
-cannot stop the nested call: `.gitmodules` can override `diff.ignoreSubmodules`, and `add` and
-`commit` take no `--ignore-submodules`.
+Configuration alone cannot stop the nested call: `.gitmodules` can override
+`diff.ignoreSubmodules`, and `add` and `commit` take no `--ignore-submodules`.
+
+Adding an untracked nested repository records a gitlink from its HEAD and runs nothing in it, but
+every later agent call would then be refused for the rest of the run, since no agent Git verb can
+unstage the entry. So since attempt 4 (owner decision of 2026-12-04, option A) an agent `git add`
+that would create a submodule entry is refused before Git runs, with `TUIG_E_WORKSPACE` and a fix
+that says to remove or rename the nested repository's `.git` or leave its directory out of the
+add; through `executeTool` it is recorded as `policy_denied` (`tool: git`,
+`rule: git-nested-repository`, with the code and the fix). The check makes two read-only listings
+with the same pinned, neutralised Git as the call:
+
+- `ls-files --others --exclude-standard -z` with the add's own pathspec (skipped for `-u`, which
+  adds nothing untracked). Git walks untracked directories exactly as `add` does, honouring ignore
+  rules, and stops at a nested repository at any depth, which it lists as `dir/`; any such entry
+  refuses the add. Git only reads that repository's `.git` to recognise it and runs nothing in it.
+  The listing costs no more than the add's own directory walk.
+- `ls-files --modified -z` over the whole index: a tracked file replaced by a directory holding a
+  `.git` (checked with `lstat`) would be staged as a gitlink by `add -u`, `add -A` or a pathspec
+  naming it. This listing is not narrowed to the pathspec, because `add b/` stages tracked file
+  `b` as a gitlink while `ls-files -- b/` does not match `b`; such a directory refuses any add.
+
+A plain `add` without a pathspec or `-A`/`-u` adds nothing and is not checked. A listing that
+fails (a pathspec outside the repository, which the add rejects the same way) is returned as the
+call's result and the add is not run. An ignored nested
+repository is not listed and the add behaves as before (Git itself refuses to add an ignored path
+named explicitly). The index and HEAD refusals above stay: they cover a gitlink staged outside the
+agent tool, and a nested repository created between the check and the add.
+
+The same tracked-path check applies to agent `git commit` (owner decision of 2026-12-04):
+`commit -a`/`--all` and `commit <pathspec>` stage the worktree state of tracked paths, so a
+tracked file replaced by a directory holding a `.git` would be staged and committed as a gitlink.
+Such a commit runs the `ls-files --modified -z` listing above (again over the whole index, not
+narrowed to the pathspec) and is refused before Git runs, with the same `TUIG_E_WORKSPACE`, fix
+and `policy_denied` record (`rule: git-nested-repository`). A commit never adds an untracked
+path, so the untracked listing is skipped; a plain `commit` commits only the index, where the
+index refusal already applies, and is not checked.
 
 The real Git directory and its common directory are not writable from the sandbox: the sandbox
 binds only the worktree, the tool's temporary home and host-pinned outputs as writable, and the
@@ -171,8 +202,9 @@ runs nothing in it. Normal repositories (no gitlinks) take exactly the old `add 
   filter drivers, checkpoint trees, refs, diffs and secret-gate results are unchanged; for one
   that uses a filter (LFS), checkpoints, `diff.patch` and the cleanup commit now hold the raw
   file content instead of the filtered form.
-- Agent Git is refused in any run whose base commit has submodules, and once the agent stages
-  one; the harness still checkpoints such runs.
+- Agent Git is refused in any run whose base commit has submodules; the harness still
+  checkpoints such runs. An agent `add` or `commit` that would stage a nested repository is
+  refused, so the agent can no longer lock itself out by staging one.
 - A commit without `-m` fails at once (`core.editor=false`), as it could only hang or fail
   before.
 - Each agent Git call runs two to four more short Git commands (configuration, index and, when
@@ -186,12 +218,12 @@ runs nothing in it. Normal repositories (no gitlinks) take exactly the old `add 
   nothing runs Git on the worktree.
 - Residual: a gitfile replaced and restored between two harness calls is not detected; nothing
   reads it in between, so nothing is run from it.
-- Open question (owner): the attempt 3 scope also asked to refuse an agent `add` that would
-  create a submodule entry. `test/git-host-exec.test.mjs` (attempt 2) asserts that such an
-  `add -A` succeeds, and existing assertions are not changed without approval, so that part is
-  not implemented pending a decision. The security property holds without it (the commit that
-  would put the entry into HEAD is refused, and harness snapshots never enter a submodule), but an
-  agent that stages a nested repository loses agent Git for the rest of the run.
+- Each agent `add` with a pathspec, `-A` or `-u` runs one or two more listings (untracked paths
+  in its pathspec, modified tracked paths), and each `commit` with `-a` or a pathspec one
+  (modified tracked paths).
+- A tracked file replaced by a nested repository refuses every agent `add`, and every `commit`
+  with `-a` or a pathspec, until the nested `.git` is removed or renamed or the file is restored,
+  even when the pathspec names other paths.
 - Tests: `test/git-host-exec.test.mjs` (attempt 2) and `test/git-harness-pinning.test.mjs`
   (attempt 3). Attempt 2: the agent-built Git directory (filter and editor), a filter in an
   agent-writable `.git` directory, a filter in the real configuration with a worktree
@@ -205,3 +237,17 @@ runs nothing in it. Normal repositories (no gitlinks) take exactly the old `add 
   entry kept); every harness call with a rewritten gitfile (refused, nothing run), in a direct
   call and between two turns of a run; a gitfile with a second hard link refused by agent and
   harness Git (skipped where hard links are unsupported); and the Seatbelt `file-link` deny.
+  Attempt 4, in `test/git-host-exec.test.mjs`, each staging a gitlink before the change: an agent
+  `add` of a nested repository by plain pathspec (`sub`, `sub/`), by `-A` and `--all -- .`, and
+  of one two directories deep (`outer`, `-A outer`), and (`-u`, `b.txt/`) of a tracked file
+  replaced by a nested repository; each is now refused with no gitlink staged, while adding
+  ordinary files beside them and `-A` with a nested repository under an ignored directory work as
+  before, and the refusal is recorded; and an agent `commit` (`-a -m x`, `--all -m x`,
+  `--message=x -a`, `-m x b.txt`, `-m x -- b.txt`) of a tracked file replaced by a nested
+  repository, now refused with no gitlink in the index or HEAD, the same commit working once the
+  file is back, and the refusal recorded. The attempt 2 assertion that an agent `add -A` of a nested
+  repository succeeds now expects the refusal (owner-approved); that test stages its gitlink with
+  the test's own Git to keep checking the index refusals. In `test/git-harness-pinning.test.mjs`
+  the hide-commit-restore run now stages the nested repository through an allow-listed `run` call
+  (`git add sub`, as an agent still could) instead of the agent `git add`, which is now refused;
+  its assertions are unchanged (owner-approved).

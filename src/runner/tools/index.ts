@@ -17,7 +17,14 @@ import {
 } from './contract.js';
 import type { ReceiptLockOptions } from '../../engine/receipts.js';
 import { isProtectedTest, ProtectionError } from '../../engine/protected-tests.js';
-import { agentGitDir, commitPaths, GIT_SUBCOMMANDS, gitTool, type GitSubcommand } from './git.js';
+import {
+  agentGitDir,
+  commitPaths,
+  GIT_SUBCOMMANDS,
+  gitTool,
+  NESTED_REPOSITORY_FIX,
+  type GitSubcommand,
+} from './git.js';
 import { ACTIVATE_SKILL_SCHEMA, activateSkillTool } from './skills.js';
 import {
   KNOWLEDGE_SCHEMAS,
@@ -514,12 +521,29 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
               ...(protectedPaths.length ? { path: protectedPaths.join(', ') } : {}),
             },
           );
-          const result = gitTool(
-            options.root,
-            args.subcommand as GitSubcommand,
-            args.args as string[],
-            options.gitDir,
-          );
+          // An add or commit that would stage a nested repository as a submodule is refused
+          // before Git runs and recorded like the identity refusal (ADR 0063).
+          let result: ReturnType<typeof gitTool>;
+          try {
+            result = gitTool(
+              options.root,
+              args.subcommand as GitSubcommand,
+              args.args as string[],
+              options.gitDir,
+            );
+          } catch (error) {
+            if (error instanceof ProtectionError)
+              appendEvent(options.store, 'policy_denied', {
+                id: call.id,
+                tool: 'git',
+                rule:
+                  error.fix === NESTED_REPOSITORY_FIX ? 'git-nested-repository' : 'git-identity',
+                code: error.code,
+                reason: error.message,
+                next_action: error.fix,
+              });
+            throw error;
+          }
           output = result.output;
           status = result.status;
           break;
