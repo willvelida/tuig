@@ -2,10 +2,13 @@
 // Seatbelt's `file-link` is not part of `file-write*`, and run worktrees live inside the main
 // checkout, on the same volume as its `.git/config`, `.git/worktrees/<id>` and tracked files. A
 // command could link one of them into the writable worktree and write it through the new name
-// (for example a `core.fsmonitor` command the human's next `git status` would run). The profile
-// now denies `file-link` except inside the writable roots. The confined test is mandatory under
-// TUIG_REQUIRE_SANDBOX=1 on macOS (CI); the same checks run under bubblewrap on Linux, where
-// `link()` across the sandbox's binds fails with `EXDEV`.
+// (for example a `core.fsmonitor` command the human's next `git status` would run). Attempt 6:
+// the profile denies every `file-link`, with no allowance, because Apple does not document
+// whether a `file-link` filter matches the existing file or the new name; links inside the
+// worktree and the temporary home fail on macOS too. The confined test is mandatory under
+// TUIG_REQUIRE_SANDBOX=1 on macOS (CI); the same outside-link checks run under bubblewrap on
+// Linux, where `link()` across the sandbox's binds fails with `EXDEV` and links inside a writable
+// root still work (no rule is added there).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
@@ -33,7 +36,7 @@ const confined = (platform) => ({
   timeout: 60000,
 });
 
-test('the Seatbelt profile denies every hard link, allows them in writable roots, and keeps the gitfile deny last', () => {
+test('the Seatbelt profile denies every hard link, allows none, and keeps the gitfile deny last', () => {
   const wt = '/private/tmp/repo/.tuig/temp/worktrees/r1';
   const home = '/private/var/folders/x/T/tuig-home-1';
   const gitfile = wt + '/.git';
@@ -55,12 +58,13 @@ test('the Seatbelt profile denies every hard link, allows them in writable roots
   const writeAllow = lines.findIndex((line) => line.startsWith('(allow file-write* '));
   // The global deny carries no filter, so it covers every path.
   const linkDeny = at('(deny file-link)');
-  const linkAllow = at('(allow file-link (subpath "' + wt + '") (subpath "' + home + '"))');
   const gitfileDeny = at('(deny file-link (literal "' + gitfile + '"))');
   assert.ok(writeDeny < writeAllow && writeAllow < linkDeny, profile);
-  // Later rules win: the scoped allow follows the global deny, the gitfile deny follows both.
-  assert.ok(linkDeny < linkAllow && linkAllow < gitfileDeny, profile);
-  assert.equal(lines.filter((line) => line.includes('file-link')).length, 3, profile);
+  assert.ok(linkDeny < gitfileDeny, profile);
+  // No allowance of any kind: safe whichever path Seatbelt matches `file-link` against.
+  assert.doesNotMatch(profile, /\(allow file-link/);
+  assert.doesNotMatch(profile, /\(allow (default )?file\*/);
+  assert.equal(lines.filter((line) => line.includes('file-link')).length, 2, profile);
 });
 
 test('every sandbox spec the harness builds confines hard links', (t) => {
@@ -70,8 +74,9 @@ test('every sandbox spec the harness builds confines hard links', (t) => {
   assert.equal(spec.confineHardLinks, true);
   const profile = seatbeltProfile(spec).split('\n');
   assert.ok(profile.includes('(deny file-link)'));
-  assert.ok(
-    profile.indexOf('(deny file-link)') < profile.findIndex((l) => /^\(allow file-link /.test(l)),
+  assert.equal(
+    profile.findIndex((l) => /^\(allow file-link/.test(l)),
+    -1,
   );
 });
 
@@ -147,17 +152,30 @@ async function hardLinkChecks(t) {
     protectedFiles.map((file) => readFileSync(file, 'utf8')),
     before,
   );
-  // Hard links between files inside the writable roots keep working: the worktree and the
-  // temporary home.
+  // Hard links between files inside the writable roots (the worktree and the temporary home): the
+  // Seatbelt profile denies every hard link, so on macOS these fail too, with nothing written
+  // through a second name; bubblewrap adds no rule, so on Linux they work as before.
   const inside = await run([
     '/bin/sh',
     '-c',
-    'printf a > p && ln p q && printf b >> q && ' +
-      'printf h > "$HOME/p" && ln "$HOME/p" "$HOME/q" && cat "$HOME/q"',
+    'printf a > p; printf h > "$HOME/p"; ' +
+      'if ln p q; then echo "WT LINKED"; else echo "WT REFUSED"; fi; ' +
+      'if ln "$HOME/p" "$HOME/q"; then echo "HOME LINKED"; else echo "HOME REFUSED"; fi; ' +
+      '[ -e q ] && printf b >> q; [ -e "$HOME/q" ] && printf i >> "$HOME/q"; echo "HOMEP=$(cat "$HOME/p")"',
   ]);
   assert.equal(inside.status, 'ok', inside.output);
-  assert.equal(readFileSync(join(wt, 'p'), 'utf8'), 'ab');
-  assert.match(inside.output, /h/);
+  if (process.platform === 'darwin') {
+    assert.match(inside.output, /WT REFUSED/);
+    assert.match(inside.output, /HOME REFUSED/);
+    assert.equal(existsSync(join(wt, 'q')), false);
+    assert.equal(readFileSync(join(wt, 'p'), 'utf8'), 'a');
+    assert.match(inside.output, /^HOMEP=h$/m);
+  } else {
+    assert.match(inside.output, /WT LINKED/);
+    assert.match(inside.output, /HOME LINKED/);
+    assert.equal(readFileSync(join(wt, 'p'), 'utf8'), 'ab');
+    assert.match(inside.output, /^HOMEP=hi$/m);
+  }
 }
 
 test(
