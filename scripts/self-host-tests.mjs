@@ -38,8 +38,9 @@ const WEIGHTS = {
   'doctor.test.mjs': 9,
   'fixtures.test.mjs': 4,
   'git-protected-commit.test.mjs': 6,
-  // Step 5.1 attempt 2: 5.9 s and 5.7 s wall on two unconfined WSL passes.
-  'git-host-exec.test.mjs': 6,
+  // Step 5.1 attempt 4 (nested-repository add and commit tests): 24.5 s and 26.1 s wall on two
+  // unconfined WSL passes; attempt 2 measured 5.9 s and 5.7 s.
+  'git-host-exec.test.mjs': 26,
   // Step 5.1 attempt 3: 24.8 s and 19.4 s wall on two unconfined WSL passes.
   'git-harness-pinning.test.mjs': 25,
   'hardening.test.mjs': 8,
