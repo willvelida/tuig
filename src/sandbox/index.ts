@@ -41,10 +41,11 @@ export type SandboxSpec = {
    */
   readOnlyFiles?: string[];
   /**
-   * Hard links only between files inside the writable roots (ADR 0063). Seatbelt's `file-link`
-   * is not part of `file-write*`, so without this a confined command could link a file it may not
-   * write (the main checkout's `.git/config`) into the worktree and write it through the new
-   * name. bubblewrap needs no rule: `link()` across its separate binds fails with `EXDEV`.
+   * No hard links at all under Seatbelt (ADR 0063). Its `file-link` is not part of `file-write*`,
+   * so without this a confined command could link a file it may not write (the main checkout's
+   * `.git/config`) into the worktree and write it through the new name; which path a `file-link`
+   * filter matches is undocumented, so the deny is unconditional. bubblewrap needs no rule:
+   * `link()` across its separate binds fails with `EXDEV`.
    */
   confineHardLinks?: boolean;
   /** Count only: diagnostics must not disclose ignored personal paths. */
