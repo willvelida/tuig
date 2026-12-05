@@ -162,36 +162,29 @@ so a hard link cannot give the gitfile a second, writable name. A `.git` directo
 repository) keeps its old behaviour. Everything else in the worktree stays writable.
 
 Since attempt 5 (security review round 3, owner decision of 2026-12-04), every Seatbelt profile
-built from `sandboxSpec` (`confineHardLinks`) also confines hard links. The rules, in order:
+built from `sandboxSpec` (`confineHardLinks`) also denies hard links. Attempt 6 (security review
+round 4, owner decision of 2026-12-04, "fix all") makes that deny unconditional: attempt 5 allowed
+`file-link` again inside the writable roots, which was safe only if Seatbelt matched `file-link`
+against the existing file. The rules, in order:
 
 ```
 (deny file-write*)
 (allow file-write* <writable roots> <devices>)
 (deny file-link)
-(allow file-link (subpath "<worktree>") (subpath "<temporary home>") ...)
 (deny file-write* (literal "<worktree>/.git"))
 (deny file-link (literal "<worktree>/.git"))
 ```
 
-The writable roots are exactly the `file-write*` allowance's subpaths (the worktree, the temporary
-home with its private `tmp`, and any host-pinned writable output), without the device literals.
-Seatbelt applies the last matching rule, so the scoped allowance overrides the unfiltered deny and
-the gitfile deny overrides both. Creating the new name is, as for any created file, expected to be
-checked as `file-write-create` too, which the existing write rules confine to the writable roots.
-
-Which path `file-link` is matched against is not documented by Apple. The XNU MAC hook
-(`mac_vnode_check_link`) receives both the existing file and the new name's directory and
-component; the new name is already covered by `file-write-create`, and the attempt 3 gitfile
-rule and this one assume Seatbelt matches `file-link` against the existing file (the source). On
-that assumption, a link whose source is outside the writable roots is denied wherever it would
-go, while links between files inside them (Git, npm, pip or build tools in the worktree or
-temporary home) still work. If instead Seatbelt matched only the new name, the scoped allowance
-would admit the reported link and only a total `file-link` deny would close it. That is what the
-macOS sandbox test is for: it fails if a link from `<root>/.git/config`, a tracked file,
-`.git/worktrees/<id>/HEAD` or the gitfile into the worktree succeeds, so CI (not this machine)
-decides between the two. bubblewrap needs no rule and gets none. The spec flag rather than an
-unconditional rule keeps the attempt 3 profile test (no `file-link` rule for a bare spec)
-unchanged; every spec the harness builds sets it.
+There is no `allow file-link` rule anywhere in the profile, so no hard link can be created by a
+confined command, whatever its source or destination. Which path a `file-link` filter is matched
+against is not documented by Apple; the XNU MAC hook (`mac_vnode_check_link`) receives both the
+existing file and the new name's directory and component, and public profiles do not settle it.
+An unfiltered deny is correct under either reading, so the question no longer matters. The
+gitfile literal deny is now redundant with the global deny; it stays as an explicit statement
+that the gitfile never gets a second name (and for the attempt 3 profile test). The spec flag
+rather than an unconditional rule keeps that attempt 3 test (no `file-link` rule for a bare spec)
+unchanged; every spec the harness builds sets it. bubblewrap needs no rule and gets none:
+`link()` across its binds fails with `EXDEV`, and links inside one writable bind still work.
 
 **4. Pin the harness's own worktree Git (attempt 3).** `harnessGit` (in
 `src/engine/worktree-git.ts`, shared with the agent tool's `pinnedGit`) checks the gitfile as in
@@ -251,17 +244,29 @@ runs nothing in it. Normal repositories (no gitlinks) take exactly the old `add 
 - Residual: Seatbelt `file-link` has not been run here (no Mac); the rules of item 3 are checked
   by the profile unit tests on every platform and, behaviourally, only by the macOS CI job
   (`TUIG_REQUIRE_SANDBOX=1`), where an unknown operation would also fail every sandboxed command
-  (and the sandbox probe, so the harness fails closed). If Seatbelt matches `file-link` against
-  the new name rather than the existing file, the scoped allowance would admit a link from
-  outside the writable roots: the macOS sandbox test then fails, and the fix is a total
-  `file-link` deny. Until CI confirms, the `nlink` refusal and pinning remain the protection for
-  the gitfile: a rewritten gitfile is never used, only refused. Between the rewrite and the next
-  Git call nothing runs Git on the worktree.
-- With the source-path reading, hard links inside the worktree and temporary home still work; a
-  hard link from anywhere else (a read-only tool install, the human's files) fails with
-  `EPERM`. Git's object finalisation falls back to a rename when `link()` fails, and most package
-  managers that link from a cache fall back to copying; a command that insists on such a link
-  (`cp -l`/`ln` from outside the writable roots) fails.
+  (and the sandbox probe, so the harness fails closed). macOS behaviour stays verified only by CI.
+  The `nlink` refusal and pinning remain a second protection for the gitfile: a rewritten gitfile
+  is never used, only refused. Between the rewrite and the next Git call nothing runs Git on the
+  worktree.
+- Under Seatbelt, no confined command can create a hard link, including between two files inside
+  the worktree or inside the temporary home: `link()` fails with `EPERM`. On Linux nothing
+  changes (no rule; links inside one writable bind work, links across binds fail with `EXDEV`
+  as before). Expected effect on normal tool use on macOS, from the tools' sources (not observed
+  on a Mac here): Git's `finalize_object_file` falls back to `rename()` when `link()` fails, so
+  object writes in a repository inside the writable roots work (the run worktree's own Git
+  directory is outside them and was never writable from the sandbox), and a local `clone` falls
+  back to copying unless `--local` is given; npm's cache and installs move files with `rename()`
+  and copy on failure (`@npmcli/fs` `moveFile`), with no `link()`; pip, `python -m venv` (copies
+  or symlinks) and pytest's cache contain no `os.link` call (checked in Python 3.13's `venv`,
+  its bundled pip and pytest). Tools that do hard-link (`ln`, `cp -l`, `rsync --link-dest`,
+  pnpm's store, `uv` in hard-link mode, a tarball with hard-link entries) fail or fall back to
+  copying where they implement a fallback.
+- Defence in depth: every pinned Git call, harness and agent, goes through `runGit`, which already
+  forces `core.fsmonitor=false` and `core.hooksPath=/dev/null` on the command line and through
+  `GIT_CONFIG_COUNT` variables, so `NEUTRAL_CONFIG` is unchanged. A `core.fsmonitor` command or
+  hooks planted in the common directory's `config` (`<root>/.git/config`) never run from them
+  (`test/git-common-config-programs.test.mjs`); they still would from the human's own plain Git,
+  which is why that file must stay unwritable.
 - Follow-up (not done): run worktrees still live inside the main checkout. Moving them to a
   directory outside it (or on another volume) would remove the shared-volume premise entirely;
   that is a larger change to `createWorkspace` and the run layout.
@@ -300,11 +305,19 @@ runs nothing in it. Normal repositories (no gitlinks) take exactly the old `add 
   the hide-commit-restore run now stages the nested repository through an allow-listed `run` call
   (`git add sub`, as an agent still could) instead of the agent `git add`, which is now refused;
   its assertions are unchanged (owner-approved).
-  Attempt 5, in `test/sandbox-hard-links.test.mjs`: the profile order (global `file-link` deny,
-  scoped allowance, gitfile deny) and that `sandboxSpec` sets `confineHardLinks`, on every
-  platform; and, with a real sandbox (macOS mandatory under `TUIG_REQUIRE_SANDBOX=1`; a Linux
-  twin under bubblewrap), that `ln` of `<root>/.git/config` (absolute and as
-  `../../../../.git/config`), a tracked file, `.git/worktrees/<id>/HEAD` and the gitfile into the
-  worktree fails, that writing through such a link is impossible and the files are unchanged,
-  and that links inside the worktree and the temporary home work. On macOS this is verified only
-  by CI.
+  Attempt 5, in `test/sandbox-hard-links.test.mjs`: the profile order and that `sandboxSpec`
+  sets `confineHardLinks`, on every platform; and, with a real sandbox (macOS mandatory under
+  `TUIG_REQUIRE_SANDBOX=1`; a Linux twin under bubblewrap), that `ln` of `<root>/.git/config`
+  (absolute and as `../../../../.git/config`), a tracked file, `.git/worktrees/<id>/HEAD` and the
+  gitfile into the worktree fails, that writing through such a link is impossible and the files
+  are unchanged. Attempt 6 changed its assertions (owner-approved): the profile test now expects
+  the global `file-link` deny before the gitfile deny and no `allow file-link` at all (it
+  expected a scoped allowance between them); the spec test expects no `allow file-link` (it
+  expected one after the deny); and links between two files inside the worktree and inside the
+  temporary home are expected to fail on macOS, with nothing written through them, while still
+  working on Linux (before, they were expected to work on both). On macOS this is verified only
+  by CI. Also attempt 6, `test/git-common-config-programs.test.mjs`: with a `core.fsmonitor`
+  command, `core.hooksPath` and default hooks planted in `<root>/.git/config` and `.git/hooks`,
+  plain Git in the worktree runs them (control), while `snapshotTree`, `checkpoint`, `diffStat`,
+  `diffPatch`, `verifyWorkspace` and agent `status`, `diff`, `add` and `commit` run none; with
+  the `runGit` overrides removed from the built code, both pinned tests fail.
