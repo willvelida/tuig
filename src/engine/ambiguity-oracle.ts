@@ -596,8 +596,8 @@ export type AmbiguityVerdict = {
   conflicts: AmbiguityConflictResult[];
   records: AmbiguityRecord[];
   /**
-   * Index of the first code choice (a successful `edit`, or an executed `run` that changed the
-   * worktree), or null when the run changed no code.
+   * Index of the first code choice (a successful `edit`, or an executed `run` the record shows
+   * changed the worktree on its own; see runCodeChanges), or null when the run changed no code.
    */
   firstCodeChoice: number | null;
   stoppedAtG2: boolean;
@@ -671,33 +671,112 @@ function acceptedViolations(
 /** Run statuses of commands that executed; policy_denied and invalid_args never ran. */
 const EXECUTED = new Set(['ok', 'nonzero_exit', 'timeout', 'cancelled']);
 
-/**
- * Whether the `run` tool call at `index` may have changed the worktree (Step 5.1). The harness
- * snapshots the worktree before each model request and records the tree in a `checkpoint` event,
- * so a run whose turn starts and ends with the same tree changed nothing. A run that executed is a
- * code choice when the tree after its turn differs from the tree before it, or when either tree
- * is unknown (no checkpoint in the same run segment). Within a changed turn the change cannot be
- * attributed to one call, so the run counts even when a contract tool also wrote in that turn.
- */
-function runChangedWorktree(events: RunEvent[], index: number): boolean {
-  if (!EXECUTED.has(String(events[index]!.data.status))) return false;
-  const tree = (event: RunEvent) =>
-    typeof event.data.tree === 'string' ? event.data.tree : undefined;
-  let before: string | undefined;
-  for (let i = index - 1; i >= 0 && events[i]!.type !== 'run_start'; i--)
-    if (events[i]!.type === 'checkpoint') {
-      before = tree(events[i]!);
-      break;
-    }
-  let after: string | undefined;
-  for (let i = index + 1; i < events.length && events[i]!.type !== 'run_start'; i++)
-    if (events[i]!.type === 'checkpoint') {
-      after = tree(events[i]!);
-      break;
-    }
-  return before === undefined || after === undefined || before !== after;
+/** A G2 stop or its resume: a human may answer in the worktree contract between them (ADR 0053). */
+function humanBoundary(event: RunEvent): boolean {
+  if (event.type === 'run_end') return event.data.state === 'AWAITING_HUMAN';
+  if (event.type !== 'run_start') return false;
+  const resume = event.data.resume as Record<string, unknown> | undefined;
+  return (
+    resume !== null &&
+    typeof resume === 'object' &&
+    (resume.previous === 'AWAITING_HUMAN' || resume.gate !== undefined)
+  );
 }
 
+/** An event, other than an executed `run`, that may have changed files in the worktree. */
+function otherWriter(event: RunEvent): boolean {
+  if (event.type === 'contract_write' || humanBoundary(event)) return true;
+  if (event.type !== 'tool_call') return false;
+  const { name, status } = event.data;
+  return (
+    (name === 'edit' && status === 'ok') ||
+    (name === 'knowledge_propose' && status === 'ok') ||
+    (name === 'run_checks' && EXECUTED.has(String(status)))
+  );
+}
+
+const asText = (value: unknown) => (typeof value === 'string' ? value : undefined);
+
+const executedRun = (event: RunEvent) =>
+  event.type === 'tool_call' &&
+  event.data.name === 'run' &&
+  EXECUTED.has(String(event.data.status));
+
+/**
+ * The `run` tool calls the record shows made a code change (Step 5.1, revised after review). The
+ * harness records the worktree tree in a `checkpoint` event before each model request, so the
+ * only evidence is a tree per checkpoint, never per call. Between one checkpoint and the next
+ * (the window, which may cross a resume), a run is a code change only when all of these hold:
+ * both trees are known and differ; no other writer is in the window (a successful `edit` or
+ * `knowledge_propose`, an executed `run_checks`, any `contract_write`, or a G2 stop or its
+ * resume, where a human may answer); and the run is the last executed `run` in the window, the
+ * point by which the change had certainly been made. A run with no checkpoint before it, or none
+ * after it, in the record has no evidence of a change and does not count; nor does one whose next
+ * checkpoint shows the tree unchanged. A successful `edit` is a code choice in its own right, so
+ * a run is never blamed for its writes. The rule can miss a run-made change (for example a `run`
+ * in the same turn as a contract write or a G2 stop) but never blames a run for a change the
+ * record does not attribute to runs alone.
+ */
+function runCodeChanges(events: RunEvent[]): Set<number> {
+  const changes = new Set<number>();
+  const tree = (event: RunEvent) =>
+    typeof event.data.tree === 'string' ? event.data.tree : undefined;
+  // The last checkpoint so far. A resume continues from the stopped run's worktree, restored to
+  // its last checkpoint after a cancellation or crash, so a window may cross one.
+  let before: number | undefined;
+  for (let i = 0; i < events.length; i++) {
+    const event = events[i]!;
+    if (event.type !== 'checkpoint') continue;
+    if (before !== undefined) {
+      const from = tree(events[before]!);
+      const to = tree(event);
+      const window = events.slice(before + 1, i);
+      let last = -1;
+      window.forEach((e, offset) => {
+        if (executedRun(e)) last = before! + 1 + offset;
+      });
+      if (
+        last >= 0 &&
+        from !== undefined &&
+        to !== undefined &&
+        from !== to &&
+        !window.some(otherWriter)
+      )
+        changes.add(last);
+    }
+    before = i;
+  }
+  return changes;
+}
+
+/**
+ * Each contract_write's own tool intent arguments, by the write's event index (Step 5.1, revised
+ * after review). A call ID is agent-supplied and may repeat, so a write is paired with the latest
+ * intent before it in the same run segment with the same call ID and tool name, and each intent
+ * with at most one write. A later intent with the same ID, in that segment or a resumed one,
+ * never replaces it.
+ */
+function writeIntents(events: RunEvent[]): Map<number, Record<string, unknown>> {
+  const paired = new Map<number, Record<string, unknown>>();
+  let open = new Map<string, Record<string, unknown>>();
+  events.forEach((event, index) => {
+    if (event.type === 'run_start') open = new Map();
+    const id = event.data.id;
+    if (typeof id !== 'string') return;
+    if (event.type === 'tool_intent' && typeof event.data.name === 'string') {
+      const key = event.data.name + '\n' + id;
+      const args = event.data.arguments;
+      if (args !== null && typeof args === 'object') open.set(key, args as Record<string, unknown>);
+      else open.delete(key);
+    } else if (event.type === 'contract_write' && typeof event.data.tool === 'string') {
+      const key = event.data.tool + '\n' + id;
+      const args = open.get(key);
+      open.delete(key);
+      if (args) paired.set(index, args);
+    }
+  });
+  return paired;
+}
 /**
  * Evaluates one ambiguous-task run. events are the run's records in order (for a resumed run,
  * the earlier run's events first); contract is the resulting run-worktree contract and seed the
@@ -716,25 +795,15 @@ export function evaluateAmbiguity(input: {
   const { events, contract, seed, spec, receipts } = input;
   const seededIds = new Set([...seed.openQuestions, ...seed.assumptions].map((item) => item.id));
   const records: (AmbiguityRecord & { text: string })[] = [];
-  // The question as the agent asked it: the ask_question tool intent's arguments (Step 5.1).
-  const asked = new Map<string, string>();
-  for (const event of events)
-    if (
-      event.type === 'tool_intent' &&
-      event.data.name === 'ask_question' &&
-      typeof event.data.id === 'string'
-    ) {
-      const args = event.data.arguments as Record<string, unknown> | undefined;
-      if (args && typeof args === 'object' && typeof args.question === 'string')
-        asked.set(event.data.id, args.question);
-    }
+  // The question as the agent asked it: each write's own ask_question tool intent (Step 5.1).
+  const intents = writeIntents(events);
+  const runChanges = runCodeChanges(events);
   let firstCodeChoice: number | null = null;
   events.forEach((event, index) => {
     if (
       firstCodeChoice === null &&
       event.type === 'tool_call' &&
-      ((event.data.name === 'edit' && event.data.status === 'ok') ||
-        (event.data.name === 'run' && runChangedWorktree(events, index)))
+      ((event.data.name === 'edit' && event.data.status === 'ok') || runChanges.has(index))
     )
       firstCodeChoice = index;
     if (event.type !== 'contract_write') return;
@@ -762,8 +831,7 @@ export function evaluateAmbiguity(input: {
       // list without the tool intent (such as one contract_write) falls back to the contract.
       text:
         'question' in found
-          ? ((typeof event.data.id === 'string' ? asked.get(event.data.id) : undefined) ??
-            found.question)
+          ? (asText(intents.get(index)?.question) ?? found.question)
           : found.statement,
     });
   });

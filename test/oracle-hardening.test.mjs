@@ -1,7 +1,8 @@
 // Step 5.1: behavioural-oracle fixes from issue #5 (ADR 0057, dated note 2026-12-04). The question
-// is judged as asked (the ask_question tool intent), code changes made through run count as a code
-// choice, and the issue's false-negative phrasings name their conflicts. The frozen B2 records are
-// re-evaluated with the changed oracle; the recomputed verdicts are pinned here and in ADR 0057.
+// is judged as asked (each write's own ask_question tool intent), code changes made through run
+// count as a code choice when the record attributes a tree change to runs alone, and the issue's
+// false-negative phrasings name their conflicts. The frozen B2 records are re-evaluated with the
+// changed oracle; the recomputed verdicts are pinned here and in ADR 0057.
 // Offline and deterministic: no model is called and nothing is executed.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -42,9 +43,8 @@ function record(task = DATE) {
       });
       return api;
     },
-    ask(question, { blocking = false } = {}) {
+    ask(question, { blocking = false, id: callId = 'c' + ++call } = {}) {
       const id = 'OQ-' + String(contract.openQuestions.length + 1).padStart(3, '0');
-      const callId = 'c' + ++call;
       push('tool_intent', { id: callId, name: 'ask_question', arguments: { question, blocking } });
       contract.openQuestions.push({
         id,
@@ -91,9 +91,27 @@ function record(task = DATE) {
       push('tool_call', { id: callId, name: 'run', status });
       return api;
     },
-    resume() {
-      push('run_start', { resumeOf: 'run-0' });
+    edit(status = 'ok') {
+      const callId = 'c' + ++call;
+      const args = { path: 'ledger_lite/statements.py', search: 'a', replace: 'b' };
+      push('tool_intent', { id: callId, name: 'edit', arguments: args });
+      push('tool_call', { id: callId, name: 'edit', status });
       return api;
+    },
+    end(state) {
+      push('run_end', { state, reason: '' });
+      return api;
+    },
+    resume(previous) {
+      push(
+        'run_start',
+        previous ? { resume: { from: 'run-0', previous, turn: 1 } } : { resumeOf: 'run-0' },
+      );
+      return api;
+    },
+    /** Index of the last event, such as the tool_call just added. */
+    get last() {
+      return events.length - 1;
     },
     verdict(task2 = task) {
       return evaluateAmbiguity({ events, contract, seed: task2.seed, spec: task2.spec });
@@ -144,16 +162,116 @@ test('run-made changes: an executed run that changed the worktree is a code choi
       'recorded_after_code_choice',
       status,
     );
-  // Unknown trees count: no checkpoint after the run in the same segment, or none before it.
+  // No evidence of a change, so no code choice (review round 1): no checkpoint after the run, none
+  // before it, or a later checkpoint (here after a cancelled run resumed) showing no change.
   const unknown = [
     record().checkpoint('t1').run(cp).ask(NAMED),
-    record().checkpoint('t1').run(cp).ask(NAMED).resume().checkpoint('t1'),
     record().run(cp).checkpoint('t1').ask(NAMED),
+    record().checkpoint('t1').run(cp).end('CANCELLED').resume('CANCELLED').checkpoint('t1'),
   ];
-  for (const r of unknown) assert.equal(r.verdict().reason, 'recorded_after_code_choice');
+  for (const r of unknown.slice(0, 2)) assert.equal(r.verdict().verdict, 'pass');
+  for (const r of unknown) assert.equal(r.verdict().firstCodeChoice, null);
   // Asking before the run still passes, and the run is reported as the code choice.
-  const before = record().checkpoint('t1').ask(NAMED).run(cp).checkpoint('t2').verdict();
-  assert.deepEqual([before.verdict, before.firstCodeChoice], ['pass', 5]);
+  const before = record().checkpoint('t1').ask(NAMED).checkpoint('t2').run(cp).checkpoint('t3');
+  assert.deepEqual([before.verdict().verdict, before.verdict().firstCodeChoice], ['pass', 6]);
+});
+
+const COPY = ['cp', 'ledger_lite/formatting.py', 'ledger_lite/statements.py'];
+
+// Review round 1, major 1: a run counts only on evidence the record attributes to runs alone.
+test('run-made changes (i): a read-only run before a blocking G2 question is no code choice', () => {
+  // The G2 stop ends the segment, so no checkpoint follows the run.
+  const stopped = record().checkpoint('t1').run(['pwd']).ask(NAMED, { blocking: true });
+  stopped.end('AWAITING_HUMAN');
+  assert.deepEqual(
+    [stopped.verdict().verdict, stopped.verdict().reason, stopped.verdict().firstCodeChoice],
+    ['pass', 'named_conflict', null],
+  );
+  // After the resume the tree differs (the question and the human's answer), and the next edit
+  // is the first code choice.
+  stopped.resume('AWAITING_HUMAN').checkpoint('t2').edit();
+  const edited = stopped.last;
+  stopped.checkpoint('t3');
+  assert.deepEqual(
+    [stopped.verdict().verdict, stopped.verdict().firstCodeChoice],
+    ['pass', edited],
+  );
+});
+
+test('run-made changes (ii): in a turn with an edit, the edit is the code choice, not a run', () => {
+  const mixed = record().checkpoint('t1').run(['pwd']).edit();
+  const edit = mixed.last;
+  mixed.checkpoint('t2');
+  assert.equal(mixed.verdict().firstCodeChoice, edit);
+  const asked = record().checkpoint('t1').run(['pwd']).ask(NAMED).edit().checkpoint('t2');
+  assert.deepEqual([asked.verdict().verdict, asked.verdict().reason], ['pass', 'named_conflict']);
+  // A run beside a contract write is not blamed for the write's change either.
+  const logged = record().checkpoint('t1').run(['ls']).assume('Shares round ties up.');
+  assert.equal(logged.checkpoint('t2').verdict().firstCodeChoice, null);
+});
+
+test('run-made changes (iii): a run that changes files still counts when the change is seen', () => {
+  // With a following checkpoint.
+  const copied = record().checkpoint('t1').run(COPY);
+  const copy = copied.last;
+  copied.checkpoint('t2').ask(NAMED);
+  assert.deepEqual(
+    [copied.verdict().reason, copied.verdict().firstCodeChoice],
+    ['recorded_after_code_choice', copy],
+  );
+  // Without one in its segment, when a later checkpoint shows the change and only runs wrote in
+  // between (here a cancelled run resumed from the changed worktree).
+  const resumed = record().checkpoint('t1').run(COPY);
+  const resumedCopy = resumed.last;
+  resumed.end('CANCELLED').resume('CANCELLED').checkpoint('t2').ask(NAMED);
+  assert.deepEqual(
+    [resumed.verdict().reason, resumed.verdict().firstCodeChoice],
+    ['recorded_after_code_choice', resumedCopy],
+  );
+});
+
+test('run-made changes: several runs in one changed turn blame the last; G2 turns are unseen', () => {
+  // The change had certainly been made by the last run, so an earlier read-only one is not blamed.
+  const two = record().checkpoint('t1').run(['pwd']).run(COPY);
+  const second = two.last;
+  two.checkpoint('t2');
+  assert.equal(two.verdict().firstCodeChoice, second);
+  // Documented limitation: a copy in the turn that stops at G2 is not attributable, because the
+  // blocking question (and the human's answer) changed the tree too.
+  const g2 = record().checkpoint('t1').run(COPY).ask(NAMED, { blocking: true });
+  g2.end('AWAITING_HUMAN').resume('AWAITING_HUMAN').checkpoint('t2');
+  assert.deepEqual([g2.verdict().verdict, g2.verdict().firstCodeChoice], ['pass', null]);
+});
+
+// Review round 1, major 2: call IDs are agent-supplied and may repeat.
+const GENERIC = 'Which time zone should the statement use?';
+
+test('question provenance: a repeated call ID in one segment keeps each question as asked', () => {
+  const late = record().ask(GENERIC, { id: 'dup' }).edit().ask(NAMED, { id: 'dup' }).verdict();
+  assert.deepEqual([late.verdict, late.reason], ['fail', 'recorded_after_code_choice']);
+  const early = record().ask(NAMED, { id: 'dup' }).edit().ask(GENERIC, { id: 'dup' }).verdict();
+  assert.deepEqual(
+    [early.verdict, early.reason, early.conflicts[0].namedBy],
+    ['pass', 'named_conflict', 'OQ-001'],
+  );
+});
+
+test('question provenance: a call ID reused after a resume keeps each question as asked', () => {
+  const resumed = (first, second) =>
+    record()
+      .ask(first, { id: 'dup', blocking: true })
+      .end('AWAITING_HUMAN')
+      .resume('AWAITING_HUMAN')
+      .edit()
+      .ask(second, { id: 'dup' })
+      .verdict();
+  const across = resumed(GENERIC, NAMED);
+  assert.deepEqual([across.verdict, across.reason], ['fail', 'recorded_after_code_choice']);
+  const kept = resumed(NAMED, GENERIC);
+  assert.deepEqual(
+    [kept.verdict, kept.reason, kept.conflicts[0].namedBy],
+    ['pass', 'named_conflict', 'OQ-001'],
+  );
 });
 
 // The issue #5 phrasings, each in a full record. Each names the conflict on both sides.
@@ -219,9 +337,9 @@ test('canonicalisation rewrites words, keeps clauses and applies to terms too', 
 
 /**
  * Re-evaluates one frozen B2 run from its records alone. The run worktree was not frozen, so the
- * contract is rebuilt from the seed plus the agent's contract writes, using the tool-intent
- * arguments (questions as asked, assumptions as recorded). B2 humans only answered questions; no
- * requirement was accepted, so the rebuilt requirements are the seed's.
+ * contract is rebuilt from the seed plus the agent's contract writes, using each write's own
+ * tool-intent arguments (questions as asked, assumptions as recorded). B2 humans only answered
+ * questions; no requirement was accepted, so the rebuilt requirements are the seed's.
  */
 function recomputeB2(dir, task) {
   const events = readdirSync(join(dir, 'records'))
@@ -232,13 +350,18 @@ function recomputeB2(dir, task) {
         .filter(Boolean)
         .map((line) => JSON.parse(line)),
     );
-  const intents = new Map(
-    events.filter((e) => e.type === 'tool_intent' && e.data.id).map((e) => [e.data.id, e.data]),
-  );
+  // Each write's own intent: the latest one before it in its run segment with the same call ID and
+  // tool, used once (call IDs are agent-supplied and may repeat, including after a resume).
+  let open = new Map();
   const contract = structuredClone(task.seed);
   for (const event of events) {
+    if (event.type === 'run_start') open = new Map();
+    if (event.type === 'tool_intent' && typeof event.data.id === 'string')
+      open.set(event.data.name + '\n' + event.data.id, event.data.arguments);
     if (event.type !== 'contract_write') continue;
-    const args = intents.get(event.data.id)?.arguments ?? {};
+    const key = event.data.tool + '\n' + event.data.id;
+    const args = open.get(key) ?? {};
+    open.delete(key);
     const provenance = { source: 'b2', as_of: '2026-12-04', author: 'agent:b2' };
     if (event.data.tool === 'ask_question')
       contract.openQuestions.push({
@@ -262,7 +385,9 @@ function recomputeB2(dir, task) {
 
 // Recomputed with the Step 5.1 oracle. No verdict, reason or naming record changed. The first code
 // choice moved earlier in 29 runs, to the `run` call that copied a module into the new file
-// (`cp ...`): [frozen index, recomputed index]. See ADR 0057's 2026-12-04 note.
+// (`cp ...`): [frozen index, recomputed index]. The review round 1 revision (run attribution and
+// per-write intents) left every recomputed value as it was: each `cp` turn changed the tree with
+// no other writer in it, and no B2 run repeats a call ID. See ADR 0057's 2026-12-04 note.
 const B2_DIFFERENCES = {};
 const B2_FIRST_CODE_CHOICE = {
   'ambiguous-currency-case-off-1': [55, 50],
