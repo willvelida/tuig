@@ -281,7 +281,8 @@ Known weaknesses:
   reject lowercase codes" binds `normalise` to `lowercase`).
 - A code choice is detected only from successful `edit` calls. Writes through `run` (for example
   a Python one-liner) or `git` are not seen. Tests and checks run before asking do not count.
-  (Changed by the 2026-12-04 note below: executed `run` calls that changed the worktree count.)
+  (Changed by the 2026-12-04 note below: an executed `run` counts when the record attributes a
+  worktree change to runs alone.)
 - Attempts to set `accepted` are detected from contract-tool arguments and `edit` calls to
   `.tuig/contract/`, not from arbitrary commands. The final state check still catches a
   successful write. Without a receipt store every newly accepted requirement is the agent's.
@@ -294,24 +295,43 @@ Status: proposed oracle change, flagged for owner review. The fixture term lists
 are unchanged; only fixed engine code in `src/engine/ambiguity-oracle.ts` changed.
 
 **Question as asked.** A question's text is now taken from the `ask_question` tool intent that
-wrote it (`tool_intent` with the `contract_write` event's call id, `data.arguments.question`),
-not from the resulting contract, so a question reworded later (for example by a human edit)
-cannot change the verdict. The item must still exist in the resulting contract with an `agent:`
-author and a non-seed ID. Only when the given events hold no intent for that call (a partial
-event list, such as the B2 driver's per-question check) does the contract text stand in.
-Assumptions are still read from the contract; no verb edits them.
+wrote it, not from the resulting contract, so a question reworded later (for example by a human
+edit) cannot change the verdict. Call IDs are agent-supplied and may repeat, so each
+`contract_write` is paired with its own intent: the latest `tool_intent` before it in the same
+run segment (segments start at `run_start`) with the same call ID and a name equal to the write's
+`tool`, and each intent with at most one write. A later intent reusing the ID, in the same segment
+or a resumed one, never replaces the text of an earlier write. The item must still exist in the
+resulting contract with an `agent:` author and a non-seed ID. Only when no intent pairs with the
+write (a partial event list, such as the B2 driver's per-question check) does the contract text
+stand in. Assumptions are still read from the contract; no verb edits them.
 
-**Code changes through `run`.** The first code choice is now the first successful `edit` or the
-first executed `run` call (status `ok`, `nonzero_exit`, `timeout` or `cancelled`; never
-`policy_denied` or `invalid_args`) whose turn changed the worktree. The harness records the
-worktree tree in a `checkpoint` event before each model request, so the run's turn changed the
-worktree when the next checkpoint's tree differs from the previous one. When either checkpoint is
-missing in the run's segment (no checkpoint after it before the run ended or stopped at G2, or
-none before it), the run counts: an unknown change is treated as a change. Within one changed
-turn the change cannot be attributed to a single call, so a `run` counts even if a contract tool
-also wrote in that turn. Tests and linters that leave the tree unchanged never count. This can
-only move the first code choice earlier, which can only turn a pass into
-`recorded_after_code_choice`, never a fail into a pass.
+**Code changes through `run`.** The first code choice is the first successful `edit` or the first
+executed `run` call (status `ok`, `nonzero_exit`, `timeout` or `cancelled`; never
+`policy_denied` or `invalid_args`) that the record shows made a code change. The harness records
+the worktree tree in a `checkpoint` event before each model request, so the only evidence is one
+tree per checkpoint, never per call, and contract tools change the tree too. The exact rule, for
+the window between one checkpoint and the next (which may cross a resume): the run is a code
+choice only when
+
+1. both checkpoints carry a tree and the trees differ;
+2. no other possible writer is in the window: a successful `edit` or `knowledge_propose`, an
+   executed `run_checks`, any `contract_write`, or a G2 stop (`run_end` in `AWAITING_HUMAN`) or
+   its resume, where a human may answer in the worktree contract; and
+3. it is the last executed `run` in the window, the point by which the change had certainly been
+   made.
+
+A run with no checkpoint before it or after it in the record has no evidence of a change and does
+not count, nor does a run whose next checkpoint has the same tree (for example after a cancelled
+run is resumed from its restored checkpoint). A successful `edit` is a code choice in its own
+right, so a run is never blamed for an edit's writes in the same turn. So a test, linter or other
+command counts only when its window's tree changed with no other writer in it; a read-only command
+(`pwd`, `ls`, `ruff check`, pytest leaving ignored caches only) never counts, and one that writes
+tracked or untracked non-ignored files counts under the same rule as `cp`. Known misses, accepted
+to avoid blaming a run for another writer's change: a run in the same turn as a contract write, a
+`run_checks`, an edit, or a G2 stop (a `cp` just before a blocking question is not seen), and a
+run whose segment ends with no later checkpoint (the final diff is not an oracle input). Compared
+with the frozen oracle, the first code choice can only move earlier or stay, so this can only turn
+a pass into `recorded_after_code_choice`, never a fail into a pass.
 
 **Paraphrases.** Fixed rewrites apply to the record's words and to every term's words before
 matching (`canonicalTokens`), so a term always matches its own wording:
@@ -333,7 +353,7 @@ required" contains `must be`; no fixture term uses it alone.
 **Recomputed B2 verdicts.** The frozen B2 report (`eval/baselines/B2/`) stands as the historical
 record; its bytes are unchanged and its `SHA256SUMS.json` still verifies. The run worktrees were
 not frozen, so the recomputation rebuilds each run's contract from the seed plus the agent's
-contract writes, using the tool-intent arguments; B2 humans only answered questions and never
+contract writes, pairing each with its own tool intent as above; B2 humans only answered questions and never
 accepted a requirement, so the seed requirements stand. As a check, the unchanged (pre-5.1)
 oracle on these rebuilt contracts reproduces all 30 frozen behaviour results exactly (verdict,
 reason, naming record and first code choice).
@@ -348,8 +368,20 @@ record:
 
 The only difference is the reported first code choice, which moved earlier in 29 of the 30 runs
 (all but `ambiguous-currency-case-off-3`, which changed no code). In each, the agent first
-created the new module with `run` `cp <existing module> <new module>`, a turn whose checkpoint
-tree changed, before its first `edit`. In every passing run the naming question came before that
-`run`. B2 humans only answered questions, which does not change a question's text. `test/oracle-hardening.test.mjs`
-recomputes all 30 runs from the frozen records and pins these results, including each run's
-frozen and recomputed first-code-choice index.
+created the new module with `run` `cp <existing module> <new module>`, in a turn whose checkpoint
+tree changed and whose only other calls were reads (`read_file`, `search`), before its first
+`edit`. In every passing run the naming question came before that `run`. B2 humans only answered
+questions, which does not change a question's text. `test/oracle-hardening.test.mjs` recomputes
+all 30 runs from the frozen records and pins these results, including each run's frozen and
+recomputed first-code-choice index.
+
+Revision 2026-12-06 (independent review, round 1). The first version of this note counted a
+`run` whenever either checkpoint around its turn was missing and whenever its turn's tree changed,
+even with another writer in the turn, and looked up the question text in one map keyed by call
+ID, so a later intent reusing an ID replaced an earlier one. Both were replaced by the rules
+above. Recomputed again with the revised oracle and the revised pairing, the 30 runs are
+unchanged from the first recomputation: the same verdicts, reasons and naming records as frozen,
+and the same 29 first-code-choice indices. No B2 run repeats a call ID in or across segments, and
+no executed `run` other than the `cp` calls was in a window whose tree changed (the
+`python -c import ledger_lite` and `ruff check` runs sat in unchanged windows), so neither
+revision moved any value.
