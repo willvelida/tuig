@@ -113,7 +113,7 @@ function fixture(t) {
 async function hardLinkChecks(t) {
   if (!sandbox) assert.fail('TUIG_REQUIRE_SANDBOX=1 but no sandbox works here');
   const { repo, wt, gitDir } = fixture(t);
-  const run = (script) => runProcess(wt, ['/bin/sh', '-c', script], '.', 10000, { sandbox });
+  const run = (argv) => runProcess(wt, argv, '.', 10000, { sandbox });
   const protectedFiles = [
     join(repo, '.git', 'config'),
     join(repo, 'a.txt'),
@@ -127,21 +127,21 @@ async function hardLinkChecks(t) {
     // The reported form: a relative path from the worktree to the main checkout's config.
     '../../../../.git/config',
   ];
+  // One confined command tries every link, and writes through any that succeeds.
+  const attempt = await run([
+    '/bin/sh',
+    '-c',
+    'i=0; for s in "$@"; do i=$((i+1)); if ln "$s" "link$i"; then ' +
+      'printf "[core]\\n\\tfsmonitor = false\\n" >> "link$i"; echo "LINKED $s"; ' +
+      'else echo "REFUSED $s"; fi; done',
+    'sh',
+    ...sources,
+  ]);
+  assert.equal(attempt.status, 'ok', attempt.output);
+  assert.doesNotMatch(attempt.output, /LINKED/);
   for (const [index, source] of sources.entries()) {
-    const name = 'link' + index;
-    const linked = await run('ln ' + JSON.stringify(source) + ' ' + name);
-    assert.notEqual(linked.status, 'ok', source + ': ' + linked.output);
-    assert.equal(existsSync(join(wt, name)), false, source);
-    const written = await run(
-      'ln ' +
-        JSON.stringify(source) +
-        ' ' +
-        name +
-        ' && printf "[core]\\n\\tfsmonitor = false\\n" >> ' +
-        name,
-    );
-    assert.notEqual(written.status, 'ok', source + ': ' + written.output);
-    rmSync(join(wt, name), { force: true });
+    assert.ok(attempt.output.includes('REFUSED ' + source), source + ': ' + attempt.output);
+    assert.equal(existsSync(join(wt, 'link' + (index + 1))), false, source);
   }
   assert.deepEqual(
     protectedFiles.map((file) => readFileSync(file, 'utf8')),
@@ -149,12 +149,15 @@ async function hardLinkChecks(t) {
   );
   // Hard links between files inside the writable roots keep working: the worktree and the
   // temporary home.
-  const inside = await run('printf a > p && ln p q && printf b >> q');
+  const inside = await run([
+    '/bin/sh',
+    '-c',
+    'printf a > p && ln p q && printf b >> q && ' +
+      'printf h > "$HOME/p" && ln "$HOME/p" "$HOME/q" && cat "$HOME/q"',
+  ]);
   assert.equal(inside.status, 'ok', inside.output);
   assert.equal(readFileSync(join(wt, 'p'), 'utf8'), 'ab');
-  const home = await run('printf h > "$HOME/p" && ln "$HOME/p" "$HOME/q" && cat "$HOME/q"');
-  assert.equal(home.status, 'ok', home.output);
-  assert.match(home.output, /h/);
+  assert.match(inside.output, /h/);
 }
 
 test(
