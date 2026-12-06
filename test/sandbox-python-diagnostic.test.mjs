@@ -36,6 +36,47 @@ function whichPython() {
 
 const inside = (parent, path) => path === parent || path.startsWith(parent + '/');
 
+// The genuinely hidden directories above the exposed paths under a hidden root: each hidden root
+// and the directories between it and each exposed path, leaving out any directory that is equal
+// to, or inside, an exposed read-only or writable path (those are readable in full).
+function hiddenOnlyAncestors(spec, exposed) {
+  const open = [...spec.readOnly, ...spec.writable];
+  const found = new Set();
+  for (const path of exposed) {
+    const root = spec.hidden.find((h) => path !== h && inside(h, path));
+    if (!root) continue;
+    const parts = path.slice(root.length + 1).split('/');
+    found.add(root);
+    for (let depth = 1; depth < parts.length; depth++)
+      found.add(root + '/' + parts.slice(0, depth).join('/'));
+  }
+  return [...found].filter((dir) => !open.some((path) => inside(path, dir))).sort();
+}
+
+test('hidden ancestors leave out directories that are themselves exposed', () => {
+  const outer = '/Users/u/tc/node/24/arm64';
+  const inner = outer + '/lib/node_modules/npm/bin';
+  const spec = {
+    cwd: '/Users/u/w',
+    writable: ['/Users/u/w'],
+    hidden: ['/Users/u'],
+    readOnly: [outer, inner],
+  };
+  const ancestors = hiddenOnlyAncestors(spec, spec.readOnly);
+  assert.deepEqual(ancestors, [
+    '/Users/u',
+    '/Users/u/tc',
+    '/Users/u/tc/node',
+    '/Users/u/tc/node/24',
+  ]);
+  // Neither the outer exposed path nor anything between it and the inner one counts as hidden.
+  for (const dir of ancestors) assert.ok(!inside(outer, dir), dir);
+  // A writable path under the hidden root is left out in the same way.
+  assert.deepEqual(hiddenOnlyAncestors({ ...spec, writable: ['/Users/u/tc'] }, spec.readOnly), [
+    '/Users/u',
+  ]);
+});
+
 test('confined Python and pytest run inside the real sandbox (CI diagnostic)', async (t) => {
   const probe = spawnSync('python', ['-I', '-c', 'import pytest'], {
     encoding: 'utf8',
@@ -258,15 +299,7 @@ test(
     const spec = sandboxSpec({ cwd: workspace, writable: [workspace] });
     assert.ok(spec.hidden.includes(home), JSON.stringify(spec.hidden));
     const exposed = spec.readOnly.filter((path) => spec.hidden.some((h) => inside(h, path)));
-    const ancestors = new Set([home]);
-    for (const path of exposed) {
-      const root = spec.hidden.find((h) => path !== h && inside(h, path));
-      if (!root) continue;
-      const parts = path.slice(root.length + 1).split('/');
-      ancestors.add(root);
-      for (let depth = 1; depth < parts.length; depth++)
-        ancestors.add(root + '/' + parts.slice(0, depth).join('/'));
-    }
+    const ancestors = new Set([home, ...hiddenOnlyAncestors(spec, exposed)]);
     t.diagnostic('exposed under hidden roots: ' + JSON.stringify(exposed));
     t.diagnostic('ancestors with metadata only: ' + JSON.stringify([...ancestors]));
     const run = (argv) => runProcess(workspace, argv, '.', 30000, { sandbox });
