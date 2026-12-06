@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
@@ -289,9 +290,11 @@ test(
     }
     const home = realpathSync(homedir());
     const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'tuig-hidden-home-')));
-    // A canary directly under the real home, with known content, removed afterwards.
+    // A canary directly under the real home, with known content, removed afterwards. The content
+    // never appears in the file name, which `cat` echoes in its error when the read is denied.
     const canary = join(home, '.tuig-hidden-canary-' + process.pid + '-' + Date.now());
-    writeFileSync(canary, 'tuig-hidden-canary\n');
+    const secret = 'tuig-canary-content-' + randomUUID();
+    writeFileSync(canary, secret);
     t.after(() => {
       rmSync(workspace, { recursive: true, force: true });
       rmSync(canary, { force: true });
@@ -308,10 +311,7 @@ test(
 
     // Controls: unconfined, the listing and the read succeed.
     assert.equal(spawnSync('/bin/ls', [home]).status, 0);
-    assert.equal(
-      spawnSync('/bin/cat', [canary], { encoding: 'utf8' }).stdout,
-      'tuig-hidden-canary\n',
-    );
+    assert.equal(spawnSync('/bin/cat', [canary], { encoding: 'utf8' }).stdout, secret);
 
     for (const directory of ancestors) {
       const listed = await run(['/bin/ls', '-a', directory]);
@@ -319,7 +319,7 @@ test(
     }
     const read = await run(['/bin/cat', canary]);
     assert.notEqual(read.exitCode, 0, failure('cat canary', read));
-    assert.doesNotMatch(read.output, /tuig-hidden-canary/);
+    assert.ok(!read.output.includes(secret), 'confined cat printed the canary content');
 
     for (const path of exposed) {
       const resolved = await run([
