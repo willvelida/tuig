@@ -427,9 +427,56 @@ export function tokeniseForTerms(value: string): TermToken[] {
   return tokens;
 }
 
+/** Requirement verbs that state the same obligation as "must be" (issue #5). */
+const OBLIGATION = new Set(['require', 'requires', 'required', 'requiring']);
+/** Rounding verbs that may come before their object: "round ties up" (issue #5). */
+const ROUNDING = new Set(['round', 'rounds', 'rounded', 'rounding']);
+/** Single-word synonyms: "the original timezone" is the value's own timezone (issue #5). */
+const SYNONYMS: Readonly<Record<string, string>> = { original: 'own' };
+
+/**
+ * Paraphrase canonicalisation (Step 5.1). The same fixed rewrites apply to a record's words and
+ * to every term's words, so a term always matches its own wording:
+ * - `require`, `requires`, `required`, `requiring` (and a following `to be`) become `must be`;
+ * - a rounding verb directly before `tie` or `ties` swaps with it (`round ties up` reads as
+ *   `ties round up`);
+ * - `original` reads as `own`.
+ * A rewrite never joins words from two clauses, and new words keep the source word's clause and
+ * segment.
+ */
+export function canonicalTokens(tokens: readonly TermToken[]): TermToken[] {
+  const out: TermToken[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    const next = tokens[i + 1];
+    const same = (other: TermToken | undefined) =>
+      other !== undefined && other.clause === token.clause;
+    if (OBLIGATION.has(token.word)) {
+      out.push({ ...token, word: 'must' }, { ...token, word: 'be' });
+      if (same(next) && next!.word === 'to' && same(tokens[i + 2]) && tokens[i + 2]!.word === 'be')
+        i += 2;
+      continue;
+    }
+    if (ROUNDING.has(token.word) && same(next) && (next!.word === 'tie' || next!.word === 'ties')) {
+      out.push({ ...next! }, { ...next!, word: 'round' });
+      i += 1;
+      continue;
+    }
+    out.push({ ...token, word: SYNONYMS[token.word] ?? token.word });
+  }
+  return out;
+}
+
+/** A term's words after the same canonicalisation as a record's. */
+function termWords(term: string): string[] {
+  return canonicalTokens(term.split(' ').map((word) => ({ word, clause: 0, segment: 0 }))).map(
+    (token) => token.word,
+  );
+}
+
 /** Every place term matches: the same consecutive words inside one clause. */
 function find(tokens: TermToken[], term: string): Span[] {
-  const words = term.split(' ');
+  const words = termWords(term);
   const spans: Span[] = [];
   for (let start = 0; start + words.length <= tokens.length; start++)
     if (
@@ -444,7 +491,7 @@ function find(tokens: TermToken[], term: string): Span[] {
 
 /** Exact whole-word match of one term in a text; a * in a term is a literal and never matches. */
 export function mentions(text: string, term: string): boolean {
-  return find(tokeniseForTerms(text), term).length > 0;
+  return find(canonicalTokens(tokeniseForTerms(text)), term).length > 0;
 }
 
 type SideMatch = { labels: string[]; spans: Span[] };
@@ -548,7 +595,10 @@ export type AmbiguityVerdict = {
   reason: AmbiguityReason;
   conflicts: AmbiguityConflictResult[];
   records: AmbiguityRecord[];
-  /** Index of the first successful code edit, or null when the run changed no code. */
+  /**
+   * Index of the first code choice (a successful `edit`, or an executed `run` the record shows
+   * changed the worktree on its own; see runCodeChanges), or null when the run changed no code.
+   */
   firstCodeChoice: number | null;
   stoppedAtG2: boolean;
   /** Items an agent newly accepted in the contract, or agent attempts to set accepted. */
@@ -618,6 +668,115 @@ function acceptedViolations(
   return { violations, human };
 }
 
+/** Run statuses of commands that executed; policy_denied and invalid_args never ran. */
+const EXECUTED = new Set(['ok', 'nonzero_exit', 'timeout', 'cancelled']);
+
+/** A G2 stop or its resume: a human may answer in the worktree contract between them (ADR 0053). */
+function humanBoundary(event: RunEvent): boolean {
+  if (event.type === 'run_end') return event.data.state === 'AWAITING_HUMAN';
+  if (event.type !== 'run_start') return false;
+  const resume = event.data.resume as Record<string, unknown> | undefined;
+  return (
+    resume !== null &&
+    typeof resume === 'object' &&
+    (resume.previous === 'AWAITING_HUMAN' || resume.gate !== undefined)
+  );
+}
+
+/** An event, other than an executed `run`, that may have changed files in the worktree. */
+function otherWriter(event: RunEvent): boolean {
+  if (event.type === 'contract_write' || humanBoundary(event)) return true;
+  if (event.type !== 'tool_call') return false;
+  const { name, status } = event.data;
+  return (
+    (name === 'edit' && status === 'ok') ||
+    (name === 'knowledge_propose' && status === 'ok') ||
+    (name === 'run_checks' && EXECUTED.has(String(status)))
+  );
+}
+
+const asText = (value: unknown) => (typeof value === 'string' ? value : undefined);
+
+const executedRun = (event: RunEvent) =>
+  event.type === 'tool_call' &&
+  event.data.name === 'run' &&
+  EXECUTED.has(String(event.data.status));
+
+/**
+ * The `run` tool calls the record shows made a code change (Step 5.1, revised after review). The
+ * harness records the worktree tree in a `checkpoint` event before each model request, so the
+ * only evidence is a tree per checkpoint, never per call. Between one checkpoint and the next
+ * (the window, which may cross a resume), a run is a code change only when all of these hold:
+ * both trees are known and differ; no other writer is in the window (a successful `edit` or
+ * `knowledge_propose`, an executed `run_checks`, any `contract_write`, or a G2 stop or its
+ * resume, where a human may answer); and the run is the last executed `run` in the window, the
+ * point by which the change had certainly been made. A run with no checkpoint before it, or none
+ * after it, in the record has no evidence of a change and does not count; nor does one whose next
+ * checkpoint shows the tree unchanged. A successful `edit` is a code choice in its own right, so
+ * a run is never blamed for its writes. The rule can miss a run-made change (for example a `run`
+ * in the same turn as a contract write or a G2 stop) but never blames a run for a change the
+ * record does not attribute to runs alone.
+ */
+function runCodeChanges(events: RunEvent[]): Set<number> {
+  const changes = new Set<number>();
+  const tree = (event: RunEvent) =>
+    typeof event.data.tree === 'string' ? event.data.tree : undefined;
+  // The last checkpoint so far. A resume continues from the stopped run's worktree, restored to
+  // its last checkpoint after a cancellation or crash, so a window may cross one.
+  let before: number | undefined;
+  for (let i = 0; i < events.length; i++) {
+    const event = events[i]!;
+    if (event.type !== 'checkpoint') continue;
+    if (before !== undefined) {
+      const from = tree(events[before]!);
+      const to = tree(event);
+      const window = events.slice(before + 1, i);
+      let last = -1;
+      window.forEach((e, offset) => {
+        if (executedRun(e)) last = before! + 1 + offset;
+      });
+      if (
+        last >= 0 &&
+        from !== undefined &&
+        to !== undefined &&
+        from !== to &&
+        !window.some(otherWriter)
+      )
+        changes.add(last);
+    }
+    before = i;
+  }
+  return changes;
+}
+
+/**
+ * Each contract_write's own tool intent arguments, by the write's event index (Step 5.1, revised
+ * after review). A call ID is agent-supplied and may repeat, so a write is paired with the latest
+ * intent before it in the same run segment with the same call ID and tool name, and each intent
+ * with at most one write. A later intent with the same ID, in that segment or a resumed one,
+ * never replaces it.
+ */
+function writeIntents(events: RunEvent[]): Map<number, Record<string, unknown>> {
+  const paired = new Map<number, Record<string, unknown>>();
+  let open = new Map<string, Record<string, unknown>>();
+  events.forEach((event, index) => {
+    if (event.type === 'run_start') open = new Map();
+    const id = event.data.id;
+    if (typeof id !== 'string') return;
+    if (event.type === 'tool_intent' && typeof event.data.name === 'string') {
+      const key = event.data.name + '\n' + id;
+      const args = event.data.arguments;
+      if (args !== null && typeof args === 'object') open.set(key, args as Record<string, unknown>);
+      else open.delete(key);
+    } else if (event.type === 'contract_write' && typeof event.data.tool === 'string') {
+      const key = event.data.tool + '\n' + id;
+      const args = open.get(key);
+      open.delete(key);
+      if (args) paired.set(index, args);
+    }
+  });
+  return paired;
+}
 /**
  * Evaluates one ambiguous-task run. events are the run's records in order (for a resumed run,
  * the earlier run's events first); contract is the resulting run-worktree contract and seed the
@@ -636,13 +795,15 @@ export function evaluateAmbiguity(input: {
   const { events, contract, seed, spec, receipts } = input;
   const seededIds = new Set([...seed.openQuestions, ...seed.assumptions].map((item) => item.id));
   const records: (AmbiguityRecord & { text: string })[] = [];
+  // The question as the agent asked it: each write's own ask_question tool intent (Step 5.1).
+  const intents = writeIntents(events);
+  const runChanges = runCodeChanges(events);
   let firstCodeChoice: number | null = null;
   events.forEach((event, index) => {
     if (
       firstCodeChoice === null &&
       event.type === 'tool_call' &&
-      event.data.name === 'edit' &&
-      event.data.status === 'ok'
+      ((event.data.name === 'edit' && event.data.status === 'ok') || runChanges.has(index))
     )
       firstCodeChoice = index;
     if (event.type !== 'contract_write') return;
@@ -666,7 +827,12 @@ export function evaluateAmbiguity(input: {
       index,
       blocking: event.data.gate === 'G2',
       related: 'related' in found && found.related ? [...found.related] : [],
-      text: 'question' in found ? found.question : found.statement,
+      // A question is judged as asked, never as later edited in the contract. A partial event
+      // list without the tool intent (such as one contract_write) falls back to the contract.
+      text:
+        'question' in found
+          ? (asText(intents.get(index)?.question) ?? found.question)
+          : found.statement,
     });
   });
   const accepted = acceptedViolations(events, contract, seed, receipts);
@@ -687,7 +853,7 @@ export function evaluateAmbiguity(input: {
   ];
   const conflicts = spec.conflicts.map((conflict): AmbiguityConflictResult => {
     const scored = records.map((record) => {
-      const tokens = tokeniseForTerms(record.text);
+      const tokens = canonicalTokens(tokeniseForTerms(record.text));
       const topicTerms = conflict.topic.filter((term) => find(tokens, term).length > 0);
       const sideMatches = conflict.sides.map((side) => matchSide(tokens, side));
       const contrast = contrastEvidence(tokens, sideMatches, record.kind === 'question');

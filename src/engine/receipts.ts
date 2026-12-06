@@ -236,6 +236,38 @@ function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/**
+ * Windows refuses to open, replace or delete a file while it is being deleted or another process
+ * holds it open without delete sharing (a concurrent reader, the indexer or antivirus), and
+ * reports EPERM, EACCES or EBUSY. These clear by themselves. Elsewhere they are real errors.
+ */
+export function windowsBusy(error: unknown, platform: NodeJS.Platform = process.platform): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY');
+}
+
+/**
+ * Runs a filesystem step, repeating it while Windows reports the file busy (windowsBusy), for at
+ * most `limitMs` (default 2 s). Any other error, or a busy file past the limit, is thrown.
+ */
+export function retryWindowsBusy<T>(
+  body: () => T,
+  limitMs = 2000,
+  platform: NodeJS.Platform = process.platform,
+): T {
+  const deadline = Date.now() + limitMs;
+  let delay = 5;
+  for (;;) {
+    try {
+      return body();
+    } catch (error) {
+      if (!windowsBusy(error, platform) || Date.now() >= deadline) throw error;
+      sleep(delay);
+      delay = Math.min(delay * 2, 100);
+    }
+  }
+}
+
 /** Creates path exclusively (O_EXCL, never through a symlink) holding owner. False if it exists. */
 function createExclusive(path: string, owner: LockOwner): boolean {
   let fd: number;
@@ -263,13 +295,23 @@ type LockState =
   | { state: 'absent' }
   | { state: 'held'; owner: LockOwner | undefined; ageMs: number; text: string };
 
-/** The lock as it stands. A symlink or any other non-regular file is refused, never followed. */
-function inspectLock(path: string): LockState {
+/**
+ * The lock as it stands. A symlink or any other non-regular file is refused, never followed.
+ * On Windows a lock that is being deleted, or is briefly open elsewhere, cannot be read
+ * (windowsBusy): it counts as held by an unknown owner and is never stale, so the caller waits.
+ * `strict` rethrows that case instead, for the owner's own release.
+ */
+function inspectLock(path: string, strict = false): LockState {
+  const busy = (error: unknown): LockState => {
+    if (strict) throw error;
+    return { state: 'held', owner: undefined, ageMs: 0, text: '' };
+  };
   let stat;
   try {
     stat = lstatSync(path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { state: 'absent' };
+    if (windowsBusy(error)) return busy(error);
     throw codedError('TUIG_E_RECEIPT', 'The receipt lock cannot be read.');
   }
   if (stat.isSymbolicLink() || !stat.isFile())
@@ -280,6 +322,7 @@ function inspectLock(path: string): LockState {
       text = readFileSync(path, 'utf8');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { state: 'absent' };
+      if (windowsBusy(error)) return busy(error);
       throw codedError('TUIG_E_RECEIPT', 'The receipt lock cannot be read.');
     }
   }
@@ -329,9 +372,9 @@ function breakStaleLock(path: string, seen: LockState & { state: 'held' }, stale
   try {
     const now = inspectLock(path);
     if (now.state === 'held' && now.text === seen.text && stale(now, staleMs))
-      rmSync(path, { force: true });
+      retryWindowsBusy(() => rmSync(path, { force: true }));
   } finally {
-    rmSync(breaker, { force: true });
+    retryWindowsBusy(() => rmSync(breaker, { force: true }));
   }
 }
 
@@ -386,8 +429,12 @@ export function withReceiptLock<T>(file: string, options: ReceiptLockOptions, bo
     return body();
   } finally {
     try {
-      const lock = inspectLock(path);
-      if (lock.state === 'held' && lock.owner?.token === owner.token) rmSync(path, { force: true });
+      // Read and remove our own lock; on Windows a reader can briefly hold it (windowsBusy).
+      retryWindowsBusy(() => {
+        const lock = inspectLock(path, true);
+        if (lock.state === 'held' && lock.owner?.token === owner.token)
+          rmSync(path, { force: true });
+      });
     } catch {
       // A lock replaced by something else is not ours to remove.
     }
@@ -419,7 +466,8 @@ export function stageReceipts(
     const temp = file + '.' + randomUUID() + '.tmp';
     try {
       writeFileSync(temp, text, { mode: 0o600, flag: 'wx' });
-      renameSync(temp, file);
+      // On Windows a concurrent reader can briefly block the replacement (windowsBusy).
+      retryWindowsBusy(() => renameSync(temp, file));
     } catch {
       rmSync(temp, { force: true });
       throw codedError('TUIG_E_RECEIPT', 'User receipt state cannot be written.');

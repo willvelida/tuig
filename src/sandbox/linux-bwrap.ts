@@ -38,6 +38,8 @@ export function bwrapArgv(bwrap: string, spec: SandboxSpec, argv: string[]): str
   // Re-expose what tools need, after hiding, so these mounts sit on top.
   for (const path of spec.readOnly) if (existsSync(path)) args.push('--ro-bind', path, path);
   for (const path of spec.writable) args.push('--bind', path, path);
+  // After the writable binds, so these sit on top: written, renamed or unlinked, they fail.
+  for (const path of spec.readOnlyFiles ?? []) args.push('--ro-bind', path, path);
   // Read-only host sockets still accept connections. Cover bound filesystem
   // endpoints outside the default IPC trees, including administrator installs.
   const table = process.platform === 'linux' ? readFileSync('/proc/net/unix', 'utf8') : '';

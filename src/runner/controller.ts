@@ -53,6 +53,8 @@ export type ControllerOptions = {
     passEnv?: string[];
     sandbox?: Sandbox;
     hiddenReadPaths?: string[];
+    /** The run worktree's Git directory recorded at run start; agent Git is pinned to it. */
+    gitDir?: string;
   };
   /** Continue an interrupted run: prior conversation and counters, carried over. */
   resume?: { conversation: Message[]; totals: Totals; repaired?: Record<string, number> };

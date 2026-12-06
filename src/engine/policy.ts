@@ -39,7 +39,10 @@ export type PolicyCall = {
   /** Arguments resolved to absolute paths. */
   paths: string[];
   hosts: string[];
-  /** Protected-path rule for edits. */
+  /**
+   * Protected-path rule for edits, and for an agent git commit that would include a protected
+   * path (Step 5.1, ADR 0061).
+   */
   protected?: string | null;
   /** True for the agent git tool's add/commit. */
   write?: boolean;
@@ -536,6 +539,15 @@ export function evaluate(call: PolicyCall, context: PolicyContext): Verdict {
       category: 'protected-write',
       rule: 'protected-path:' + call.protected,
       reason: 'write to a protected path',
+    });
+  // A commit that would include protected-path changes is a protected write too, whichever
+  // tool made the change (ADR 0061).
+  if (call.tool === 'git' && call.write && call.protected)
+    matches.push({
+      decision: 'ask',
+      category: 'protected-write',
+      rule: 'protected-path:' + call.protected,
+      reason: 'commit includes a change to a protected path',
     });
   const category = primary(call, context, matches);
   const base = baseline(category, context.mode);

@@ -11,23 +11,13 @@ import {
   constants,
 } from 'node:fs';
 import { codedError } from '../cli/errors.js';
-import { gitOutput, runGit } from './git.js';
-import { snapshotTree, type Workspace } from './workspace.js';
+import { ProtectionError } from './protection-error.js';
+import { pinnedOutput, type PinnedGit } from './worktree-git.js';
+import { snapshotTree, worktreeGit, type Workspace } from './workspace.js';
 import { appendEvent, type RecordStore } from './record.js';
 import type { Approver } from '../runner/approval.js';
 
-export class ProtectionError extends Error {
-  readonly next_action: string;
-  constructor(
-    readonly code: 'TUIG_E_CONFIG' | 'TUIG_E_WORKSPACE',
-    message: string,
-    readonly fix: string,
-  ) {
-    super(message);
-    this.name = 'ProtectionError';
-    this.next_action = fix;
-  }
-}
+export { ProtectionError };
 const RESERVED = ['.git', '.tuig', '.agents', 'tests-hidden', '__pycache__', '.pytest_cache'];
 function pythonCache(path: string): boolean {
   const parts = path.split(/[\\/]/);
@@ -133,9 +123,9 @@ function excludeHash(file: string): string {
     throw codedError('TUIG_E_WORKSPACE');
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
-function ignoredTests(workspace: Workspace, patterns: string[]): string[] {
+function ignoredTests(git: PinnedGit, patterns: string[]): string[] {
   if (!patterns.length) return [];
-  const ignored = runGit(
+  const ignored = git(
     [
       'ls-files',
       '-z',
@@ -147,7 +137,6 @@ function ignoredTests(workspace: Workspace, patterns: string[]): string[] {
       ...RESERVED.map((directory) => ':(exclude,glob)**/' + directory + '/**'),
       ':(exclude,glob)**/*.pyc',
     ],
-    workspace.path,
     { maxBuffer: 1024 * 1024 },
   );
   if (ignored.error || ignored.status !== 0 || (ignored.stdout && !ignored.stdout.endsWith('\0'))) {
@@ -197,16 +186,19 @@ function ignoredHashes(workspace: Workspace, paths: string[]): Record<string, st
   return Object.fromEntries(entries);
 }
 export function protectionState(workspace: Workspace, patterns: string[] = []): ProtectionState {
-  const exclude = gitOutput(
-    ['rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'],
-    workspace.path,
-  );
+  const git = worktreeGit(workspace);
+  const exclude = pinnedOutput(git, [
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-path',
+    'info/exclude',
+  ]);
   return {
     exclude,
     excludeHash: excludeHash(exclude),
     ignored: ignoredHashes(
       workspace,
-      ignoredTests(workspace, patterns).filter((p) => isProtectedTest(p, patterns)),
+      ignoredTests(git, patterns).filter((p) => isProtectedTest(p, patterns)),
     ),
   };
 }
@@ -218,22 +210,20 @@ export function changedTests(
   baseline?: ProtectionState,
 ): string[] {
   if (!patterns.length) return [];
-  const result = runGit(
-    [
-      'diff',
-      '--name-only',
-      '-z',
-      '--no-renames',
-      '--no-ext-diff',
-      '--no-textconv',
-      workspace.base,
-      snapshotTree(workspace),
-    ],
-    workspace.path,
-  );
+  const git = worktreeGit(workspace);
+  const result = git([
+    'diff',
+    '--name-only',
+    '-z',
+    '--no-renames',
+    '--no-ext-diff',
+    '--no-textconv',
+    workspace.base,
+    snapshotTree(workspace, git),
+  ]);
   if (result.error || result.status !== 0) throw codedError('TUIG_E_WORKSPACE');
   const changed = result.stdout.split('\0').filter(Boolean);
-  const ignoredPaths = ignoredTests(workspace, patterns);
+  const ignoredPaths = ignoredTests(git, patterns);
   const protectedIgnored = ignoredPaths.filter((p) => isProtectedTest(p, patterns));
   const current = ignoredHashes(workspace, protectedIgnored);
   const ignoredChanges = [

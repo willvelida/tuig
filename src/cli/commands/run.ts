@@ -254,7 +254,12 @@ export async function runCommand(options: {
       );
     let heard: HumanAnswer[] | undefined;
     if (point) {
-      workspace = openWorkspace(root, point.workspace.id, point.workspace.base);
+      workspace = openWorkspace(
+        root,
+        point.workspace.id,
+        point.workspace.base,
+        savedIdentity!.gitDir,
+      );
       verifyWorkspace(workspace, savedIdentity!);
       if (point.gate) {
         // G2 is cleared only by answers with receipts for the main repository (ADR 0053).
@@ -284,6 +289,8 @@ export async function runCommand(options: {
       sensitiveEnv: config.models.apiKeyEnv ? [config.models.apiKeyEnv] : [],
     });
     const identity = savedIdentity ?? workspaceIdentity(workspace);
+    // Every harness Git call on the worktree is pinned to this directory (ADR 0063).
+    workspace = { ...workspace, gitDir: identity.gitDir };
     const setupSandbox =
       setupCommands.length && !point
         ? (sandbox ?? detectSandbox(options.platform ?? process.platform))
@@ -423,10 +430,26 @@ export async function runCommand(options: {
         passEnv,
         ...(oracle ? { hiddenReadPaths: [oracle.sourceDirectory] } : {}),
         ...(sandbox ? { sandbox } : {}),
+        // Agent Git is pinned to the Git directory recorded at run start (ADR 0063).
+        gitDir: identity.gitDir,
       },
       ...(approver ? { approver } : {}),
       beforeTurn: (turn) => {
-        appendEvent(store, 'checkpoint', { turn, ...checkpoint(workspace, turn) });
+        try {
+          appendEvent(store, 'checkpoint', { turn, ...checkpoint(workspace, turn) });
+        } catch (error) {
+          // A changed worktree `.git` stops the run before any Git runs on it (ADR 0063).
+          if (error instanceof ProtectionError) {
+            protectionError = { code: error.code, message: error.message, fix: error.fix };
+            appendEvent(store, 'policy_denied', {
+              tool: 'workspace_integrity',
+              code: error.code,
+              reason: error.message,
+              next_action: error.fix,
+            });
+          }
+          throw error;
+        }
       },
       adapter,
       messages: [],
@@ -708,7 +731,16 @@ export function cleanupRun(id: string, cwd = process.cwd()): Envelope {
       { id?: unknown; base?: unknown } | undefined;
     if (typeof recorded?.base !== 'string') throw adapterError('TUIG_E_WORKSPACE');
     const workspaceId = typeof recorded.id === 'string' ? recorded.id : id;
-    const result = cleanupWorkspace(openWorkspace(root, workspaceId, recorded.base));
+    // Pinned to the Git directory recorded at run start, when the run got that far (ADR 0063).
+    const gitDir = (start?.data.workspaceIdentity as { gitDir?: unknown } | undefined)?.gitDir;
+    const result = cleanupWorkspace(
+      openWorkspace(
+        root,
+        workspaceId,
+        recorded.base,
+        typeof gitDir === 'string' ? gitDir : undefined,
+      ),
+    );
     return envelope('runs cleanup', { id, ...result }, { status: 'ok' });
   } catch (error) {
     return commandFailure('runs cleanup', error);

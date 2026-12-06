@@ -3,7 +3,7 @@ import { appendEvent, readRun, writeArtifact, type RecordStore } from '../../eng
 import type { ToolCall, ToolDefinition } from '../adapter/types.js';
 import { readFile } from './read-file.js';
 import { edit } from './edit.js';
-import { search } from './search.js';
+import { searchTool } from './search.js';
 import { runProcess } from './run.js';
 import { executeChecks } from '../../checks/execute.js';
 import type { Check } from '../../checks/config.js';
@@ -16,8 +16,15 @@ import {
   isContractTool,
 } from './contract.js';
 import type { ReceiptLockOptions } from '../../engine/receipts.js';
-import { isProtectedTest } from '../../engine/protected-tests.js';
-import { GIT_SUBCOMMANDS, gitTool, type GitSubcommand } from './git.js';
+import { isProtectedTest, ProtectionError } from '../../engine/protected-tests.js';
+import {
+  agentGitDir,
+  commitPaths,
+  GIT_SUBCOMMANDS,
+  gitTool,
+  NESTED_REPOSITORY_FIX,
+  type GitSubcommand,
+} from './git.js';
 import { ACTIVATE_SKILL_SCHEMA, activateSkillTool } from './skills.js';
 import {
   KNOWLEDGE_SCHEMAS,
@@ -30,7 +37,7 @@ import {
   searchKnowledge,
 } from './knowledge.js';
 import { knowledgeHash } from '../../engine/knowledge.js';
-import { resolveTarget, workspacePath } from './paths.js';
+import { protectedRule, resolveTarget, workspacePath } from './paths.js';
 import type { Sandbox } from '../../sandbox/index.js';
 import { realpathSync, readFileSync, writeFileSync } from 'node:fs';
 import {
@@ -162,6 +169,12 @@ export type ToolOptions = {
    * worktree at run start (ADR 0056). Reads of knowledge files are then recorded.
    */
   knowledge?: boolean;
+  /**
+   * The run worktree's Git directory, recorded by the harness at run start. Agent Git calls
+   * are pinned to it and refused when the worktree's `.git` names another (ADR 0063). Absent,
+   * only a real `.git` directory in `root` is used.
+   */
+  gitDir?: string;
 };
 function lineCount(text: string): number {
   return text === '' ? 0 : text.split('\n').length;
@@ -317,8 +330,14 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
           }
           break;
         case 'search':
+          // A read, allowed in every mode. With a sandbox, ripgrep runs confined like run
+          // commands and search_knowledge (Step 5.1).
           enforce(options, facts('search'), { id: call.id, tool: 'search', cwd: '.' });
-          output = search(options.root, args.path as string, args.pattern as string);
+          output = await searchTool(options.root, args.path as string, args.pattern as string, {
+            ...(options.sandbox ? { sandbox: options.sandbox } : {}),
+            ...(options.hiddenReadPaths ? { hiddenReadPaths: options.hiddenReadPaths } : {}),
+            ...(options.signal ? { signal: options.signal } : {}),
+          });
           break;
         case 'search_knowledge': {
           // A read-only search, decided by the same policy as search (ADR 0056). With a sandbox,
@@ -464,21 +483,67 @@ export async function executeTool(call: ToolCall, options: ToolOptions): Promise
         }
         case 'git': {
           const subcommand = args.subcommand as GitSubcommand;
+          // Host-side Git is pinned to the Git directory recorded at run start; a worktree
+          // .git that names any other is refused and recorded before Git runs (ADR 0063).
+          try {
+            agentGitDir(options.root, options.gitDir);
+          } catch (error) {
+            if (error instanceof ProtectionError)
+              appendEvent(options.store, 'policy_denied', {
+                id: call.id,
+                tool: 'git',
+                rule: 'git-identity',
+                code: error.code,
+                reason: error.message,
+                next_action: error.fix,
+              });
+            throw error;
+          }
+          // A commit can carry protected-path changes made through run, which no name check
+          // saw. Every protected path it would include makes it a protected write (Step 5.1).
+          const protectedPaths =
+            subcommand === 'commit'
+              ? commitPaths(options.root, args.args as string[], options.gitDir).filter(
+                  (path) => protectedRule(path) !== null,
+                )
+              : [];
           enforce(
             options,
-            facts('git', { write: subcommand === 'add' || subcommand === 'commit' }),
+            facts('git', {
+              write: subcommand === 'add' || subcommand === 'commit',
+              protected: protectedPaths.length ? protectedRule(protectedPaths[0]!) : null,
+            }),
             {
               id: call.id,
               tool: 'git',
               cwd: '.',
               argv: ['git', subcommand, ...(args.args as string[])],
+              ...(protectedPaths.length ? { path: protectedPaths.join(', ') } : {}),
             },
           );
-          const result = gitTool(
-            options.root,
-            args.subcommand as GitSubcommand,
-            args.args as string[],
-          );
+          // An add or commit that would stage a nested repository as a submodule is refused
+          // before Git runs and recorded like the identity refusal (ADR 0063).
+          let result: ReturnType<typeof gitTool>;
+          try {
+            result = gitTool(
+              options.root,
+              args.subcommand as GitSubcommand,
+              args.args as string[],
+              options.gitDir,
+            );
+          } catch (error) {
+            if (error instanceof ProtectionError)
+              appendEvent(options.store, 'policy_denied', {
+                id: call.id,
+                tool: 'git',
+                rule:
+                  error.fix === NESTED_REPOSITORY_FIX ? 'git-nested-repository' : 'git-identity',
+                code: error.code,
+                reason: error.message,
+                next_action: error.fix,
+              });
+            throw error;
+          }
           output = result.output;
           status = result.status;
           break;

@@ -24,3 +24,21 @@ Policy (ADR 0031) classifies argv, but a classified command can still misbehave 
 ## Consequences
 
 Tools in a sandboxed run cannot use the network (package installs already ask), cannot see the user's home, and start with an empty `/tmp`. Tools installed under a hidden root are reachable only through PATH or the Node runtime. `sandbox-exec` is deprecated by Apple but still shipped; the boundary module keeps it replaceable. Hosts without unprivileged user namespaces get no sandbox, and autonomous modes refuse there.
+
+## Amendment: metadata of hidden ancestors on macOS (2026-12-06, owner-approved)
+
+**Problem.** On the GitHub macOS runner the Python on PATH lives under `/Users/runner/hostedtoolcache/Python/3.12.10/arm64`, inside the hidden home. That prefix was re-exposed with `(allow file-read* (subpath ...))`, but every confined Python command exited 1 with `python: realpath: /Users/runner/hostedtoolcache/Python/3.12.10/arm64/bin/: Operation not permitted`. Python's launcher calls `realpath()` on its own directory, which reads the metadata (lstat, getattrlist, readlink) of every ancestor, including `/Users/runner` and `/Users/runner/hostedtoolcache`; the hidden root's `subpath` deny covered them and nothing re-opened them. Node from the same toolcache does not resolve its ancestors and was unaffected. The bug predates Step 5.1: confined Python had not run on macOS CI before.
+
+**Rule.** After the hidden deny and the read allow, the profile adds one `(allow file-read-metadata (literal "<dir>") ...)` rule naming each directory from a hidden root (inclusive) down to each re-exposed read-only or writable path inside it (exclusive). The list is computed from the spec, deduplicated and sorted. Only `literal` filters are used, never `subpath`, and no `file-read-data` is allowed. `file-read-metadata` is the standard Seatbelt operation for stat-like reads, separate from `file-read-data` within `file-read*`; Apple's system profiles and Chromium's macOS sandbox policy use it. For the CI spec the profile now ends:
+
+```
+(deny file-read* (subpath "/Users/runner") (subpath "/Volumes"))
+(allow file-read* (subpath "<each read-only path>") ... (subpath "<each writable path>"))
+(allow file-read-metadata (literal "/Users/runner") (literal "/Users/runner/hostedtoolcache") (literal "/Users/runner/hostedtoolcache/Python") (literal "/Users/runner/hostedtoolcache/Python/3.12.10") (literal "/Users/runner/hostedtoolcache/node") (literal "/Users/runner/hostedtoolcache/node/<version>"))
+```
+
+**What stays hidden.** Listing those directories and reading any file in them is still denied, as is everything else under the hidden roots. A confined command can learn only the attributes (type, mode, owner, size, times) of the named ancestor directories, whose paths are already implied by the exposed paths. Siblings of the ancestors (such as `~/.ssh` or `~/Documents`) get no rule, so their metadata stays denied too.
+
+**Linux.** No change. Bubblewrap mounts a tmpfs over each hidden root and creates the bind mount points of the re-exposed paths inside it, so every ancestor is an ordinary directory in that tmpfs and `realpath()` resolves it; listing the home shows only the directories bwrap created on the way to its mount points, never the real contents.
+
+**Verification.** A profile unit test (every platform) checks the metadata rule for a hidden `/Users/u` and a read-only `/Users/u/tc/py/arm64`, its position after the hidden deny, and the absence of any `file-read-data` or ancestor `subpath` allowance. `test/sandbox-python-diagnostic.test.mjs` runs confined Python and pytest through the real sandbox (CI requires it on macOS and Linux). A macOS-only real-sandbox test, mandatory under `TUIG_REQUIRE_SANDBOX=1`, checks that `ls` of the home and of each metadata-only ancestor fails, a canary file directly under the home cannot be read, and `realpath` and `ls` of each exposed path succeed.

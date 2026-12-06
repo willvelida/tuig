@@ -27,6 +27,7 @@ import {
   questionContent,
   requirementContent,
   requirementHash,
+  retryWindowsBusy,
   sameRepository,
   stageReceipts,
   withReceiptLock,
@@ -204,17 +205,25 @@ function runWorktree(root: string, run: string): string {
       `Run ${literal(run)} does not exist or has no usable worktree; check ${CLI_NAME} runs show <id>.`,
     );
   let workspace: { id?: unknown; base?: unknown } | undefined;
+  let gitDir: unknown;
   try {
     const start = readRun(existingRecord(root, run)).events.find(
       (event) => event.type === 'run_start',
     );
     workspace = start?.data.workspace as typeof workspace;
+    gitDir = (start?.data.workspaceIdentity as { gitDir?: unknown } | undefined)?.gitDir;
   } catch {
     throw refuse();
   }
   if (typeof workspace?.id !== 'string' || typeof workspace.base !== 'string') throw refuse();
   try {
-    return openWorkspace(root, workspace.id, workspace.base).path;
+    // Git on the worktree is pinned to the directory recorded at run start (ADR 0063).
+    return openWorkspace(
+      root,
+      workspace.id,
+      workspace.base,
+      typeof gitDir === 'string' ? gitDir : undefined,
+    ).path;
   } catch {
     throw refuse();
   }
@@ -361,7 +370,8 @@ export function replaceFile(dir: string, name: string, text: string | Uint8Array
   const temp = join(dir, '.' + name + '.' + randomUUID() + '.tmp');
   try {
     writeFileSync(temp, text, { flag: 'wx' });
-    renameSync(temp, join(dir, name));
+    // On Windows a concurrent reader can briefly block the replacement (windowsBusy).
+    retryWindowsBusy(() => renameSync(temp, join(dir, name)));
   } catch {
     rmSync(temp, { force: true });
     throw codedError(

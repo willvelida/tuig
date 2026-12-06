@@ -1,7 +1,9 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { lstatSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { runGit, type GitResult } from '../../engine/git.js';
+import { type GitResult } from '../../engine/git.js';
+import { ProtectionError } from '../../engine/protection-error.js';
+import { gitlinkPaths, pinnedGit, trustedGitDir } from '../../engine/worktree-git.js';
 
 /**
  * Git subcommands the agent may run without asking. Push, force, reset --hard,
@@ -277,14 +279,8 @@ function checkRevision(
  * index blob. A two-blob `diff` (both `rev:path`, already checked) takes no pathspec and gets
  * none.
  */
-function excludeSkills(
-  root: string,
-  subcommand: GitSubcommand,
-  argv: string[],
-  env: NodeJS.ProcessEnv,
-): string[] {
+function excludeSkills(git: Git, subcommand: GitSubcommand, argv: string[]): string[] {
   if (!emitsContent(subcommand, argv)) return argv;
-  const git: Git = (args) => runGit(args, root, { env, timeoutMs: 10000 });
   const end = argv.indexOf('--');
   const before = end === -1 ? argv : argv.slice(0, end);
   const after = end === -1 ? [] : argv.slice(end + 1);
@@ -324,46 +320,263 @@ function excludeSkills(
   return [...options, ...revisions, '--', ...paths, ...after, SKILLS_EXCLUDE];
 }
 
-/** Run an allow-listed Git subcommand inside the worktree with a minimal environment. */
-export function gitTool(root: string, subcommand: GitSubcommand, args: string[]): GitToolResult {
-  const argv = gitArgv(subcommand, args);
-  checkRealPaths(root, subcommand, argv);
+/**
+ * The minimal environment agent Git runs with; `home` is a throwaway directory. Nothing is
+ * inherited but PATH and the locale, so no `GIT_*` variable from the harness's environment
+ * (such as GIT_DIR, GIT_CONFIG_PARAMETERS or GIT_EXTERNAL_DIFF) reaches it (ADR 0063).
+ */
+function agentGitEnv(home: string): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH,
+    HOME: home,
+    LANG: process.env.LANG ?? 'C.UTF-8',
+    GIT_CONFIG_NOSYSTEM: '1',
+    // No system-wide attributes file: no filter or diff driver attribute from outside the run.
+    GIT_ATTR_NOSYSTEM: '1',
+    // The environment overrides any configured editor; `false` fails, so nothing is edited.
+    GIT_EDITOR: 'false',
+    GIT_SEQUENCE_EDITOR: 'false',
+    // A partial clone never fetches missing objects on the agent's behalf.
+    GIT_NO_LAZY_FETCH: '1',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_PAGER: 'cat',
+    PAGER: 'cat',
+    GIT_AUTHOR_NAME: 'tuig agent',
+    GIT_AUTHOR_EMAIL: 'agent@tuig.invalid',
+    GIT_COMMITTER_NAME: 'tuig agent',
+    GIT_COMMITTER_EMAIL: 'agent@tuig.invalid',
+  };
+}
+
+/** Runs `body` with the agent Git environment and a throwaway HOME, removed afterwards. */
+function withAgentGit<T>(body: (env: NodeJS.ProcessEnv) => T): T {
   // A throwaway HOME keeps user aliases, credential helpers and global hooks out.
   const home = mkdtempSync(join(tmpdir(), 'tuig-git-home-'));
   try {
-    const env: NodeJS.ProcessEnv = {
-      PATH: process.env.PATH,
-      HOME: home,
-      LANG: process.env.LANG ?? 'C.UTF-8',
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_TERMINAL_PROMPT: '0',
-      GIT_PAGER: 'cat',
-      PAGER: 'cat',
-      GIT_AUTHOR_NAME: 'tuig agent',
-      GIT_AUTHOR_EMAIL: 'agent@tuig.invalid',
-      GIT_COMMITTER_NAME: 'tuig agent',
-      GIT_COMMITTER_EMAIL: 'agent@tuig.invalid',
-    };
-    const result = runGit(
-      [
-        '-c',
-        'commit.gpgSign=false',
-        '-c',
-        'log.showSignature=false',
-        subcommand,
-        ...FORCED[subcommand],
-        ...excludeSkills(root, subcommand, argv, env),
-      ],
-      root,
-      { env, timeoutMs: 10000 },
+    return body(agentGitEnv(home));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The Git directory every host-side agent Git call pins with `--git-dir` (ADR 0063): the one the
+ * harness recorded at run start, which the worktree's `.git` must still name (see trustedGitDir);
+ * anything else is refused with TUIG_E_WORKSPACE. Without a recorded directory only a real `.git`
+ * directory is used; a gitfile is never trusted.
+ */
+export function agentGitDir(root: string, recorded?: string): string {
+  return trustedGitDir(root, recorded);
+}
+
+/** Settings forced on agent Git calls on top of the shared neutral ones: no signing. */
+const AGENT_CONFIG: readonly string[] = [
+  'commit.gpgSign=false',
+  'tag.gpgSign=false',
+  'log.showSignature=false',
+].flatMap((setting) => ['-c', setting]);
+
+/**
+ * Refuses a call while HEAD or the index holds a submodule (gitlink) entry, whether or not a
+ * repository is at its path now: status, diff, add and commit check such a submodule by running
+ * Git inside it, where its own configuration (filters included) applies and nothing here can
+ * switch it off, and the repository can be put back between calls. A gitlink in HEAD would also
+ * reach the harness's own snapshots. Adding an untracked nested repository runs nothing in it;
+ * refuseNestedRepositories refuses such an add (or commit) first, so the agent is not locked out.
+ */
+function refuseSubmodules(git: Git): void {
+  const index = git(['ls-files', '--stage', '-z']);
+  if (index.error || index.status !== 0) throw new Error('Could not read the Git index.');
+  let path = gitlinkPaths(index.stdout)[0];
+  let where = 'index';
+  if (
+    path === undefined &&
+    git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']).status === 0
+  ) {
+    const head = git(['ls-tree', '-r', '-z', '--full-tree', 'HEAD']);
+    if (head.error || head.status !== 0) throw new Error('Could not read the HEAD tree.');
+    path = gitlinkPaths(head.stdout)[0];
+    where = 'HEAD';
+  }
+  if (path !== undefined)
+    throw new Error(
+      'Git submodule ' +
+        JSON.stringify(path) +
+        ' is in the ' +
+        where +
+        '; host-side Git would run Git inside it under its own configuration, so agent Git is' +
+        ' refused while any submodule entry exists.',
     );
+}
+
+/** What to do instead of an agent `git add` or `commit` refused for a nested repository (ADR 0063). */
+export const NESTED_REPOSITORY_FIX =
+  "Remove or rename the nested repository's .git, or leave its directory out of the add or" +
+  ' commit (a narrower pathspec, an :(exclude) pathspec or a .gitignore entry), then try again.';
+
+/** True when `path` is a directory with a `.git` entry (file, directory or link) in it. */
+function holdsDotGit(path: string): boolean {
+  try {
+    if (!lstatSync(path).isDirectory()) return false;
+    lstatSync(join(path, '.git'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Refuses an agent `git add` or `git commit` that would stage a nested repository as a submodule
+ * (gitlink) entry, before Git runs: once staged, refuseSubmodules refuses every later agent Git
+ * call and no agent verb can unstage it, and a committed one would reach HEAD (ADR 0063). Up to
+ * two read-only listings, run with the same pinned Git:
+ * - for `add` other than `-u` (which adds nothing untracked): untracked paths within the add's
+ *   pathspec, honouring ignore rules (`ls-files --others --exclude-standard`). Git descends into
+ *   untracked directories exactly as `add` does and stops at a nested repository, which it lists
+ *   as `dir/`; it only reads that repository's `.git` and runs nothing in it. A commit never adds
+ *   an untracked path, so it skips this listing;
+ * - tracked paths changed in the worktree (`ls-files --modified`) that are now a directory holding
+ *   a `.git`, which `add`, `commit -a` and `commit <pathspec>` would stage as a gitlink in place of
+ *   the file. This listing is not limited to the pathspec (`add b/` stages tracked file `b` as a
+ *   gitlink, but `ls-files -- b/` does not match it), so such a directory refuses any add, and any
+ *   commit that takes `-a` or a pathspec.
+ * A plain `add` without a pathspec adds nothing, and a plain `commit` commits only the index
+ * (where refuseSubmodules already refuses a gitlink); neither is checked. A listing that fails
+ * (for example a pathspec outside the repository, which the call would reject too) is returned as
+ * the call's result, so the add or commit never runs unchecked.
+ */
+function refuseNestedRepositories(
+  root: string,
+  git: Git,
+  subcommand: 'add' | 'commit',
+  argv: string[],
+): GitResult | undefined {
+  let update = false;
+  let all = false;
+  const pathspecs: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === '--') {
+      pathspecs.push(...argv.slice(i + 1));
+      break;
+    }
+    // Only commit's `-m`/`--message` take a value (gitArgv keeps `--message=x` as one argument).
+    if (arg === '-m' || arg === '--message') i++;
+    else if (subcommand === 'add' && (arg === '-u' || arg === '--update')) update = true;
+    else if (arg === '-A' || arg === '-a' || arg === '--all') all = true;
+    else if (!arg.startsWith('-')) pathspecs.push(arg);
+  }
+  if (!update && !all && pathspecs.length === 0) return undefined;
+  const refuse = (path: string): never => {
+    throw new ProtectionError(
+      'TUIG_E_WORKSPACE',
+      'Git ' +
+        subcommand +
+        ' would stage the nested repository ' +
+        JSON.stringify(path) +
+        ' as a submodule entry, after which agent Git is refused; nothing was staged. ' +
+        NESTED_REPOSITORY_FIX,
+      NESTED_REPOSITORY_FIX,
+    );
+  };
+  if (subcommand === 'add' && (!update || all)) {
+    const others = git([
+      'ls-files',
+      '--others',
+      '--exclude-standard',
+      '-z',
+      ...(pathspecs.length ? ['--', ...pathspecs] : []),
+    ]);
+    if (others.error || others.status !== 0) return others;
+    const nested = others.stdout.split('\0').find((path) => path.endsWith('/'));
+    if (nested !== undefined) refuse(nested.slice(0, -1));
+  }
+  const modified = git(['ls-files', '--modified', '-z']);
+  if (modified.error || modified.status !== 0) return modified;
+  for (const path of modified.stdout.split('\0'))
+    if (path !== '' && holdsDotGit(join(root, path))) refuse(path);
+  return undefined;
+}
+
+/**
+ * The worktree-relative paths an agent `git commit` with these arguments would include, as a
+ * sorted superset (Step 5.1): every path staged against HEAD (or against the empty tree on an
+ * unborn branch), plus every tracked path changed in the worktree when the commit takes `-a` or
+ * `--all`. With a pathspec, Git commits the matching paths' worktree state instead, so both lists
+ * are limited to that pathspec. Renames list both sides. Throws when the arguments are not
+ * permitted or Git cannot list the paths, so the caller fails closed. Git is pinned to `gitDir`,
+ * the directory recorded at run start (see agentGitDir).
+ */
+export function commitPaths(root: string, args: string[], gitDir?: string): string[] {
+  const argv = gitArgv('commit', args);
+  const pinned = agentGitDir(root, gitDir);
+  let all = false;
+  const pathspecs: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === '--') {
+      pathspecs.push(...argv.slice(i + 1));
+      break;
+    }
+    if (arg === '-m' || arg === '--message') i++;
+    else if (arg === '-a' || arg === '--all') all = true;
+    else if (!arg.startsWith('-')) pathspecs.push(arg);
+  }
+  return withAgentGit((env) => {
+    const git: Git = pinnedGit(root, pinned, env, AGENT_CONFIG);
+    refuseSubmodules(git);
+    const list = (extra: string[]): string[] => {
+      const result = git([
+        '-c',
+        'core.quotePath=false',
+        'diff',
+        '--name-only',
+        '-z',
+        '--no-renames',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--ignore-submodules=none',
+        ...extra,
+        ...(pathspecs.length ? ['--', ...pathspecs] : []),
+      ]);
+      if (result.error || result.status !== 0)
+        throw new Error('Could not list the paths this commit would include.');
+      return result.stdout.split('\0').filter(Boolean);
+    };
+    const paths = new Set(list(['--cached']));
+    if (all || pathspecs.length) for (const path of list([])) paths.add(path);
+    return [...paths].sort();
+  });
+}
+
+/**
+ * Run an allow-listed Git subcommand inside the worktree with a minimal environment, pinned to
+ * `gitDir`, the Git directory recorded at run start (see agentGitDir), with program-running
+ * settings neutralised (ADR 0063).
+ */
+export function gitTool(
+  root: string,
+  subcommand: GitSubcommand,
+  args: string[],
+  gitDir?: string,
+): GitToolResult {
+  const argv = gitArgv(subcommand, args);
+  const pinned = agentGitDir(root, gitDir);
+  checkRealPaths(root, subcommand, argv);
+  return withAgentGit((env) => {
+    const git: Git = pinnedGit(root, pinned, env, AGENT_CONFIG);
+    refuseSubmodules(git);
+    const failed =
+      subcommand === 'add' || subcommand === 'commit'
+        ? refuseNestedRepositories(root, git, subcommand, argv)
+        : undefined;
+    const result =
+      failed ?? git([subcommand, ...FORCED[subcommand], ...excludeSkills(git, subcommand, argv)]);
     const timeout = (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
     const output =
       result.stdout +
       result.stderr +
       (result.error ? '\nProcess failed: ' + result.error.message : '');
     return { output, status: timeout ? 'timeout' : result.status === 0 ? 'ok' : 'nonzero_exit' };
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
+  });
 }
