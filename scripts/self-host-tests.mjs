@@ -71,6 +71,8 @@ const WEIGHTS = {
   'sandbox.test.mjs': 27,
   // Step 5.1 attempt 5: 11.4 s and 11.4 s wall on two WSL passes (bubblewrap, sandbox required).
   'sandbox-hard-links.test.mjs': 12,
+  // Step 5.1 CI diagnostic: 5.1 s and 5.1 s wall on two WSL passes (bubblewrap, pytest 9.2.0).
+  'sandbox-python-diagnostic.test.mjs': 5,
   'search-sandbox.test.mjs': 6,
   'secret-gate.test.mjs': 54,
   'self-host.test.mjs': 35,
