@@ -1,13 +1,15 @@
-// Step 5.1 CI diagnostic: confined Python had never run on macOS CI before PR #7, and the
-// oracle and visible-check failures there carry no Python stderr. This test runs the same
-// Python commands through the real sandbox, as the harness does, and prints each result with
-// the spec and (on macOS) the Seatbelt profile. It prints PATH, tool paths and the profile, and
-// only the NAMES of the confined process's environment variables, never their values.
+// Step 5.1 CI regression: confined Python had never run on macOS CI before PR #7. There the
+// Python launcher's realpath() of its own bin directory failed, because Seatbelt denied
+// metadata reads of the hidden home and the directories between it and the re-exposed
+// toolcache (ADR 0034, 2026-12-06 amendment). This test runs the same Python commands through
+// the real sandbox, as the harness does, and prints each result with the spec; the Seatbelt
+// profile is printed only on failure. It prints PATH and tool paths, and only the NAMES of the
+// confined process's environment variables, never their values.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { runProcess } from '../dist/runner/tools/run.js';
 import { detectSandbox, sandboxSpec } from '../dist/sandbox/index.js';
@@ -104,7 +106,9 @@ test('confined Python and pytest run inside the real sandbox (CI diagnostic)', a
         JSON.stringify(exposedBy),
     );
   }
-  if (process.platform === 'darwin') note('Seatbelt profile:\n' + seatbeltProfile(spec));
+  // Printed only on failure: the profile is long.
+  const profileText =
+    process.platform === 'darwin' ? '\nSeatbelt profile:\n' + seatbeltProfile(spec) : '';
 
   const options = { sandbox, additionalWritablePaths: [reports] };
   const commands = [
@@ -163,7 +167,138 @@ test('confined Python and pytest run inside the real sandbox (CI diagnostic)', a
       JSON.stringify(names),
   );
 
-  const report = lines.join('\n');
+  const report = lines.join('\n') + profileText;
   assert.deepEqual(failures, [], 'confined Python commands failed:\n' + report);
   assert.ok(existsSync(reportPath), 'pytest wrote no JUnit report:\n' + report);
 });
+
+test('the Seatbelt profile re-opens only metadata of the hidden directories above an exposed path', () => {
+  const profile = seatbeltProfile({
+    cwd: '/w',
+    writable: ['/w'],
+    hidden: ['/Users/u'],
+    readOnly: ['/Users/u/tc/py/arm64'],
+  });
+  const lines = profile.trim().split('\n');
+  const metadata =
+    '(allow file-read-metadata (literal "/Users/u") (literal "/Users/u/tc") (literal "/Users/u/tc/py"))';
+  const deny = lines.indexOf('(deny file-read* (subpath "/Users/u"))');
+  const allow = lines.indexOf('(allow file-read* (subpath "/Users/u/tc/py/arm64") (subpath "/w"))');
+  assert.notEqual(deny, -1, profile);
+  assert.ok(deny < allow, profile);
+  // Later rules win in SBPL: the metadata allowance follows the hidden deny.
+  assert.ok(lines.indexOf(metadata) > deny, profile);
+  // Contents and listings stay denied: no data allowance, and no allow of an ancestor's subpath.
+  assert.doesNotMatch(profile, /file-read-data/);
+  for (const line of lines.filter((l) => l.startsWith('(allow ')))
+    for (const ancestor of ['/Users/u', '/Users/u/tc', '/Users/u/tc/py'])
+      assert.ok(!line.includes('(subpath "' + ancestor + '")'), line);
+  assert.equal(lines.filter((line) => line.includes('file-read-metadata')).length, 1, profile);
+
+  // Deduplicated and sorted; writable paths count; exposed paths outside every hidden root, and
+  // a hidden root exposed in full, add nothing.
+  const many = seatbeltProfile({
+    cwd: '/Users/runner/w',
+    writable: ['/Users/runner/w', '/private/tmp/h'],
+    hidden: ['/Users/runner', '/Volumes'],
+    readOnly: [
+      '/Users/runner/hostedtoolcache/Python/3.12.10/arm64',
+      '/Users/runner/hostedtoolcache/node/24.0.0/arm64',
+      '/opt/homebrew',
+      '/Volumes',
+    ],
+  });
+  assert.ok(
+    many
+      .split('\n')
+      .includes(
+        '(allow file-read-metadata (literal "/Users/runner") (literal "/Users/runner/hostedtoolcache")' +
+          ' (literal "/Users/runner/hostedtoolcache/Python") (literal "/Users/runner/hostedtoolcache/Python/3.12.10")' +
+          ' (literal "/Users/runner/hostedtoolcache/node") (literal "/Users/runner/hostedtoolcache/node/24.0.0"))',
+      ),
+    many,
+  );
+  // Without exposed paths under a hidden root there is no metadata rule at all.
+  assert.doesNotMatch(
+    seatbeltProfile({ cwd: '/w', writable: ['/w'], hidden: ['/Users/u'], readOnly: ['/opt/x'] }),
+    /file-read-metadata/,
+  );
+  assert.doesNotMatch(
+    seatbeltProfile({ cwd: '/w', writable: ['/w'], hidden: [], readOnly: [] }),
+    /file-read-metadata/,
+  );
+});
+
+test(
+  'Seatbelt still hides the home: listings and file contents are denied, realpath of an exposed tool works',
+  {
+    skip: process.platform !== 'darwin',
+    timeout: 60000,
+  },
+  async (t) => {
+    const sandbox = detectSandbox();
+    if (!sandbox) {
+      assert.notEqual(
+        process.env.TUIG_REQUIRE_SANDBOX,
+        '1',
+        'TUIG_REQUIRE_SANDBOX=1 but no sandbox works here',
+      );
+      t.skip('no working sandbox; set TUIG_REQUIRE_SANDBOX=1 to require one');
+      return;
+    }
+    const home = realpathSync(homedir());
+    const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'tuig-hidden-home-')));
+    // A canary directly under the real home, with known content, removed afterwards.
+    const canary = join(home, '.tuig-hidden-canary-' + process.pid + '-' + Date.now());
+    writeFileSync(canary, 'tuig-hidden-canary\n');
+    t.after(() => {
+      rmSync(workspace, { recursive: true, force: true });
+      rmSync(canary, { force: true });
+    });
+    const spec = sandboxSpec({ cwd: workspace, writable: [workspace] });
+    assert.ok(spec.hidden.includes(home), JSON.stringify(spec.hidden));
+    const exposed = spec.readOnly.filter((path) => spec.hidden.some((h) => inside(h, path)));
+    const ancestors = new Set([home]);
+    for (const path of exposed) {
+      const root = spec.hidden.find((h) => path !== h && inside(h, path));
+      if (!root) continue;
+      const parts = path.slice(root.length + 1).split('/');
+      ancestors.add(root);
+      for (let depth = 1; depth < parts.length; depth++)
+        ancestors.add(root + '/' + parts.slice(0, depth).join('/'));
+    }
+    t.diagnostic('exposed under hidden roots: ' + JSON.stringify(exposed));
+    t.diagnostic('ancestors with metadata only: ' + JSON.stringify([...ancestors]));
+    const run = (argv) => runProcess(workspace, argv, '.', 30000, { sandbox });
+    const failure = (what, result) =>
+      what + ': status ' + result.status + ', exit ' + result.exitCode + '\n' + result.output;
+
+    // Controls: unconfined, the listing and the read succeed.
+    assert.equal(spawnSync('/bin/ls', [home]).status, 0);
+    assert.equal(
+      spawnSync('/bin/cat', [canary], { encoding: 'utf8' }).stdout,
+      'tuig-hidden-canary\n',
+    );
+
+    for (const directory of ancestors) {
+      const listed = await run(['/bin/ls', '-a', directory]);
+      assert.notEqual(listed.exitCode, 0, failure('ls ' + directory, listed));
+    }
+    const read = await run(['/bin/cat', canary]);
+    assert.notEqual(read.exitCode, 0, failure('cat canary', read));
+    assert.doesNotMatch(read.output, /tuig-hidden-canary/);
+
+    for (const path of exposed) {
+      const resolved = await run([
+        process.execPath,
+        '-e',
+        'process.stdout.write(require("fs").realpathSync.native(process.argv[1]))',
+        path,
+      ]);
+      assert.equal(resolved.exitCode, 0, failure('realpath ' + path, resolved));
+      assert.equal(resolved.stdout, path, failure('realpath ' + path, resolved));
+      const listed = await run(['/bin/ls', path]);
+      assert.equal(listed.exitCode, 0, failure('ls ' + path, listed));
+    }
+  },
+);
